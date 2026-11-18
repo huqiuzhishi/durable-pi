@@ -1,5 +1,5 @@
 // PR reviews for the personal Slack agent. A Slack thread agent calls start_pr_review when someone asks you to review a
-// GitHub pull request; each pull request gets one review agent in the Slack session. The review agent reads the pull
+// GitHub pull request; each pull request gets one review agent in the PR-bot session. The review agent reads the pull
 // request through the GitHub API (and, for large ones, a read-only view of a local clone in ~/git/<repo>), then saves
 // its comments as a pending GitHub review: only you see it until you submit it in GitHub. It has no tool that submits,
 // approves, merges or pushes.
@@ -83,6 +83,11 @@ export const PrReview = defineDoc<{
   fork: "current",
   initial: () => ({ url: "", checkout: null, reviewedSha: null, reviews: [] }),
 });
+
+export async function prAuthor(gh: GitHub, pr: PrRef) {
+  const pull = (await gh.api("GET", `repos/${pr.owner}/${pr.repo}/pulls/${pr.number}`)) as { user: { login: string } };
+  return pull.user.login;
+}
 
 type Pull = {
   title: string;

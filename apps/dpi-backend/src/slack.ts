@@ -418,6 +418,7 @@ export class SlackWatcher {
   private remoteTimer?: NodeJS.Timeout;
   private remotePolling = false;
   private stopped = false;
+  private reviewsMigrated = false;
   /** Until then the remote channel is polled every 10 s; each message of yours extends it. */
   private activeUntil = 0;
   private readonly waits = new AbortController();
@@ -433,7 +434,11 @@ export class SlackWatcher {
       ignore: ReadonlySet<string>;
       oncall?: { channel: string; extension: Extension; active: () => Promise<boolean> };
       /** `extension` is the review agents' extension; `start` gives thread agents start_pr_review. */
-      review?: { extension: Extension; start: Extension };
+      review?: {
+        extension: Extension;
+        start: Extension;
+        author: (pr: ReviewRequest["pr"]) => Promise<string>;
+      };
       /** Your own messages in `channel` drive agents in `session` (or `@session/agent`); answers are posted there only. */
       remote?: { channel: string; session: string };
     },
@@ -517,6 +522,7 @@ export class SlackWatcher {
     this.polling = true;
     try {
       if (!this.me.id) await this.identify();
+      await this.migrateReviews();
       const search = async (keywords: string[], filters: string) =>
         parseSearch(
           await this.slack.call("slack_search_public_and_private", {
@@ -766,48 +772,88 @@ export class SlackWatcher {
     }
   }
 
-  /** One review agent per pull request. A repeat request goes to the same agent and moves its Slack note to the asking thread. */
+  private async createReviewAgent(
+    row: SessionRow,
+    pr: ReviewRequest["pr"],
+    thread: ReviewRequest["thread"],
+    name: string,
+    previous?: { review: object; thread: object },
+  ) {
+    const review = this.options.review!;
+    const h = this.store.harness(row);
+    const pi = this.piOf(row);
+    const policy = this.store.opened.get(row.id)?.policy;
+    const c = await h.createConversation(
+      {
+        ownership: { kind: "ownerless" },
+        agent: {
+          model: { provider: row.provider, modelId: row.model },
+          cwd: row.cwd,
+          thinkingLevel: "medium",
+          extensions: [review.extension, ...(pi ? [pi] : []), ...(policy ? [policy] : [])],
+        },
+        init: async (tx, id) => {
+          Object.assign(await tx.doc(PrReview, id), previous?.review ?? { url: pr.url });
+          Object.assign(await tx.doc(SlackThread, id), previous?.thread ?? thread);
+        },
+      },
+      ctx,
+    );
+    this.store.catalog
+      .prepare("INSERT OR REPLACE INTO pr_reviews(sessionId,key,conversationId) VALUES(?,?,?)")
+      .run(row.id, pr.key, c.id as number);
+    this.store.setAgentName(row, c.id as number, name);
+    this.store.touchAgent(row, c.id as number);
+    return c;
+  }
+
+  /** Retire reviews that predate PR-bot cleanup; only new requests remain active. */
+  private async migrateReviews() {
+    if (this.reviewsMigrated || !this.options.review) return;
+    if (this.meta("pr_reviews_fresh_v1")) return void (this.reviewsMigrated = true);
+    const old = this.store.catalog
+      .prepare("SELECT sessionId,key,conversationId FROM pr_reviews")
+      .all() as { sessionId: string; key: string; conversationId: number }[];
+    for (const item of old) {
+      const source = this.store.list().find((row) => row.id === item.sessionId);
+      const c = source && (await this.store.harness(source).conversation(item.conversationId as ConversationId, ctx));
+      if (source && c) {
+        const status = await this.store.agentSummary(source, c);
+        if (!status.busy && !status.background) await this.store.archiveAgent(source, c);
+      }
+      this.store.catalog
+        .prepare("DELETE FROM pr_reviews WHERE sessionId=? AND key=?")
+        .run(item.sessionId, item.key);
+    }
+    this.setMeta("pr_reviews_fresh_v1", String(Date.now()));
+    this.reviewsMigrated = true;
+  }
+
+  /** One review agent per pull request. Follow-ups reuse it and move it to end of PR-bot. */
   async startReview(r: ReviewRequest) {
     const review = this.options.review;
     if (!review) throw Error("PR reviews are off");
-    const row = await this.session();
+    await this.migrateReviews();
+    const row = await this.reviewSession();
     const h = this.store.harness(row);
     const known = this.store.catalog
       .prepare("SELECT conversationId FROM pr_reviews WHERE sessionId=? AND key=?")
       .get(row.id, r.pr.key) as { conversationId: number } | undefined;
     let c = known ? await h.conversation(known.conversationId as ConversationId, ctx) : undefined;
-    const pi = this.piOf(row);
+    const name = `${await review.author(r.pr)}-${r.pr.repo}-${r.pr.number}`;
     if (c) {
       const id = c.id;
       await c.commit(async (tx) => void Object.assign(await tx.doc(SlackThread, id), r.thread), ctx);
-      await this.ensureExtensions(c, [pi]);
-    } else {
-      const policy = this.store.opened.get(row.id)?.policy;
-      c = await h.createConversation(
-        {
-          ownership: { kind: "ownerless" },
-          agent: {
-            model: { provider: row.provider, modelId: row.model },
-            cwd: row.cwd,
-            thinkingLevel: "medium",
-            extensions: [review.extension, ...(pi ? [pi] : []), ...(policy ? [policy] : [])],
-          },
-          init: async (tx, id) => {
-            (await tx.doc(PrReview, id)).url = r.pr.url;
-            Object.assign(await tx.doc(SlackThread, id), r.thread);
-          },
-        },
-        ctx,
-      );
-      this.store.catalog.prepare("INSERT OR REPLACE INTO pr_reviews VALUES(?,?,?)").run(row.id, r.pr.key, c.id as number);
-      this.store.setAgentName(row, c.id as number, `PR · ${r.pr.repo}#${r.pr.number}`);
-    }
+      await this.ensureExtensions(c, [this.piOf(row)]);
+    } else c = await this.createReviewAgent(row, r.pr, r.thread, name);
     await this.store.send(c, {
       content: `Review request for ${r.pr.url}, asked in ${r.thread.channelName} (${r.thread.channel}${r.thread.threadTs ? `, thread ${r.thread.threadTs}` : ""}).`,
       requestId: r.requestId,
     });
     this.store.unarchiveAgent(row, c.id as number);
-    return `${known ? "Sent to the existing" : "Started the"} review agent "PR · ${r.pr.repo}#${r.pr.number}". It saves a pending GitHub review and drafts the Slack note in this thread.`;
+    this.store.touchAgent(row, c.id as number);
+    this.store.setAgentName(row, c.id as number, name);
+    return `${known ? "Sent to the existing" : "Started the"} review agent "${name}" in PR-bot. It saves a pending GitHub review and drafts the Slack note in this thread.`;
   }
 
   /** The device's Pi skills and tools (absent when the provider is not pi), which every agent gets by default. */
@@ -822,17 +868,25 @@ export class SlackWatcher {
     if (missing.length) await c.configure({ extensions: [...agent.extensions, ...missing] }, ctx);
   }
 
-  private async session(): Promise<SessionRow> {
-    const id = this.meta("slack_session");
+  private async namedSession(meta: string, name: string): Promise<SessionRow> {
+    const id = this.meta(meta);
     const row = id ? this.store.list().find((r) => r.id === id) : undefined;
     if (row) return row;
     const created = await this.store.create({
-      name: "Slack",
+      name,
       cwd: this.store.startDirs[0],
       model: this.store.routedModel(),
     });
-    this.setMeta("slack_session", created.id);
+    this.setMeta(meta, created.id);
     return this.store.row(created.id);
+  }
+
+  private session() {
+    return this.namedSession("slack_session", "Slack");
+  }
+
+  private reviewSession() {
+    return this.namedSession("pr_session", "PR-bot");
   }
 
   private async deliver(m: SlackMessage, kind: Kind) {

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { Store } from "../src/store.js";
-import { slackExtension, SlackWatcher, type SlackApi, type SlackMe } from "../src/slack.js";
+import { slackExtension, SlackThread, SlackWatcher, type SlackApi, type SlackMe } from "../src/slack.js";
 import { parsePr, prReviewExtension, prStartExtension, PrReview, type GitHub } from "../src/pr-review.js";
 import { tempStore, until } from "./helpers.js";
 
@@ -65,7 +65,41 @@ test("pr review: one review agent per pull request, pending GitHub review only",
   const start = prStartExtension(me, (r) => watcher!.startReview(r));
   const store = await Store.open({ ...t.options, extensions: [slackExt, review, start] });
   try {
-    watcher = new SlackWatcher(store, slack, slackExt, me, { pollMs: 60_000, ignore: new Set(), review: { extension: review, start } });
+    watcher = new SlackWatcher(store, slack, slackExt, me, {
+      pollMs: 60_000,
+      ignore: new Set(),
+      review: { extension: review, start, author: async (pr) => (pr.repo === "widgets" ? "ann" : "bob") },
+    });
+    const legacySession = await store.create({ name: "Slack", cwd: t.work, model: store.routedModel() });
+    store.catalog.prepare("INSERT INTO meta(key,value) VALUES('slack_session',?)").run(legacySession.id);
+    const legacyRow = store.row(legacySession.id);
+    const legacyHarness = store.harness(legacyRow);
+    const legacy = await legacyHarness.createConversation(
+      {
+        ownership: { kind: "ownerless" },
+        agent: {
+          model: { provider: legacyRow.provider, modelId: legacyRow.model },
+          cwd: legacyRow.cwd,
+          extensions: [review],
+        },
+        init: async (tx, id) => {
+          const doc = await tx.doc(PrReview, id);
+          doc.url = URL;
+          doc.reviewedSha = "before-migration";
+          Object.assign(await tx.doc(SlackThread, id), {
+            channel: "D1",
+            channelName: "DM",
+            threadTs: null,
+          });
+        },
+      },
+      ctx,
+    );
+    store.catalog
+      .prepare("INSERT INTO pr_reviews(sessionId,key,conversationId) VALUES(?,?,?)")
+      .run(legacyRow.id, parsePr(URL)!.key, legacy.id as number);
+    store.setAgentName(legacyRow, legacy.id as number, "PR · widgets#7");
+
     polls++;
     await watcher.poll();
     polls++;
@@ -77,27 +111,60 @@ test("pr review: one review agent per pull request, pending GitHub review only",
     const tools = async (id: number) => (await (await conv(id)).agent(ctx)).tools.map((x) => x.name).sort();
     const [dm] = await named("DM · Ann");
     assert.deepEqual(await tools(dm.id), ["draft_reply", "slack_read", "start_pr_review"]);
+    assert.ok(!(await store.sessionSummary(session)).agents.some((a) => a.name === "PR · widgets#7"));
+    assert.equal(
+      (store.catalog.prepare("SELECT count(*) n FROM pr_reviews WHERE sessionId=?").get(legacyRow.id) as { n: number }).n,
+      0,
+    );
 
     // The thread agent hands the pull request to its own review agent; asking again reuses it.
     for (const n of [1, 2]) {
       const sub = await store.send(await conv(dm.id), { content: `review: ${URL}`, requestId: `t:${n}` });
       assert.equal((await store.settled(h, sub.id as number, 20_000)).status, "done");
     }
-    const prs = await named("PR · widgets#7");
+    assert.equal((await named("ann-widgets-7")).length, 0);
+    const reviewSession = store.resolveSession("PR-bot");
+    const reviewHarness = store.harness(reviewSession);
+    const reviewConv = async (id: number) => (await reviewHarness.conversation(id as never, ctx))!;
+    const prs = (await store.agents(reviewSession)).filter((a) => a.name === "ann-widgets-7");
     assert.equal(prs.length, 1);
     const pr = prs[0];
-    assert.deepEqual(await tools(pr.id), ["draft_reply", "pr_read", "repo_checkout", "repo_grep", "repo_ls", "repo_read", "save_review", "slack_read"]);
+    assert.equal((await reviewHarness.snapshot(PrReview, pr.id as never, ctx))?.reviewedSha, null);
+    assert.deepEqual(
+      (await (await reviewConv(pr.id)).agent(ctx)).tools.map((x) => x.name).sort(),
+      ["draft_reply", "pr_read", "repo_checkout", "repo_grep", "repo_ls", "repo_read", "save_review", "slack_read"],
+    );
     const requests = async () =>
-      (await store.activeEntries(await conv(pr.id))).filter((e) => (e as { kind?: string }).kind === "pi.user" && JSON.stringify(e).includes("Review request for")).length;
+      (await store.activeEntries(await reviewConv(pr.id))).filter((e) => (e as { kind?: string }).kind === "pi.user" && JSON.stringify(e).includes("Review request for")).length;
     await until(async () => (await requests()) === 2, 15000, "two review requests");
+
+    const other = parsePr("https://github.rbx.com/Roblox/gadgets/pull/8")!;
+    await watcher.startReview({
+      pr: other,
+      thread: { channel: "D2", channelName: "DM", threadTs: null },
+      requestId: "other:1",
+    });
+    assert.deepEqual(
+      (await store.agents(reviewSession)).map((a) => a.name),
+      ["Main", "ann-widgets-7", "bob-gadgets-8"],
+    );
+    await watcher.startReview({
+      pr: parsePr(URL)!,
+      thread: { channel: "D1", channelName: "DM", threadTs: null },
+      requestId: "widgets:follow-up",
+    });
+    assert.deepEqual(
+      (await store.agents(reviewSession)).map((a) => a.name),
+      ["Main", "bob-gadgets-8", "ann-widgets-7"],
+    );
 
     // GitHub refuses an off-diff comment: the review is saved again with the comments in its body, still pending.
     const save = async (requestId: string) => {
       const comments = [{ path: "a.ts", line: 3, body: "bug" }];
       const body = JSON.stringify({ verdict: "request_changes", summary: "S", concerns: ["race"], comments });
-      const sub = await store.send(await conv(pr.id), { content: `save: ${body}`, requestId });
-      assert.equal((await store.settled(h, sub.id as number, 20_000)).status, "done");
-      return (await h.snapshot(PrReview, pr.id as never, ctx))!;
+      const sub = await store.send(await reviewConv(pr.id), { content: `save: ${body}`, requestId });
+      assert.equal((await store.settled(reviewHarness, sub.id as number, 20_000)).status, "done");
+      return (await reviewHarness.snapshot(PrReview, pr.id as never, ctx))!;
     };
     let doc = await save("s:1");
     assert.equal(doc.reviewedSha, "abc");

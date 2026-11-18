@@ -217,6 +217,7 @@ export class Store {
       CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,name TEXT NOT NULL,cwd TEXT NOT NULL,dbPath TEXT NOT NULL UNIQUE,createdAt INTEGER NOT NULL,model TEXT NOT NULL,provider TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS conversation_names(sessionId TEXT NOT NULL,conversationId INTEGER NOT NULL,name TEXT NOT NULL,PRIMARY KEY(sessionId,conversationId));
       CREATE TABLE IF NOT EXISTS conversation_archived(sessionId TEXT NOT NULL,conversationId INTEGER NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(sessionId,conversationId));
+      CREATE TABLE IF NOT EXISTS conversation_activity(sessionId TEXT NOT NULL,conversationId INTEGER NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(sessionId,conversationId));
       CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS requests(key TEXT PRIMARY KEY,route TEXT NOT NULL,status INTEGER NOT NULL,body TEXT NOT NULL,createdAt INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS session_spawns(key TEXT PRIMARY KEY,sessionId TEXT NOT NULL);
@@ -578,6 +579,7 @@ export class Store {
     }
     this.catalog.prepare("DELETE FROM conversation_names WHERE sessionId=?").run(row.id);
     this.catalog.prepare("DELETE FROM conversation_archived WHERE sessionId=?").run(row.id);
+    this.catalog.prepare("DELETE FROM conversation_activity WHERE sessionId=?").run(row.id);
     this.catalog.prepare("DELETE FROM sessions WHERE id=?").run(row.id);
     this.errors.delete(row.id);
     this.notify();
@@ -719,7 +721,17 @@ export class Store {
   async agents(row: SessionRow, tasks?: TaskNode[]): Promise<AgentSummary[]> {
     const h = this.harness(row);
     const names = this.names(row.id);
-    const records = await this.scanAll(h);
+    const activity = new Map(
+      (this.catalog.prepare("SELECT conversationId,at FROM conversation_activity WHERE sessionId=?").all(row.id) as {
+        conversationId: number;
+        at: number;
+      }[]).map((r) => [r.conversationId, r.at]),
+    );
+    const records = (await this.scanAll(h)).sort(
+      (a, b) =>
+        (activity.get(a.id as number) ?? 0) - (activity.get(b.id as number) ?? 0) ||
+        (a.id as number) - (b.id as number),
+    );
     const live = tasks ?? (await this.liveTasks(h));
     return records.map((record) => {
       const own = live.filter((t) => t.conversationId === (record.id as number));
@@ -826,6 +838,16 @@ export class Store {
       })),
       extensions: agent.extensions.map((e) => e.name),
     };
+  }
+
+  touchAgent(row: SessionRow, agentId: number, at = Date.now()) {
+    const latest = this.catalog
+      .prepare("SELECT MAX(at) AS at FROM conversation_activity WHERE sessionId=?")
+      .get(row.id) as { at: number | null };
+    this.catalog
+      .prepare("INSERT OR REPLACE INTO conversation_activity(sessionId,conversationId,at) VALUES(?,?,?)")
+      .run(row.id, agentId, Math.max(at, (latest.at ?? 0) + 1));
+    this.notify();
   }
 
   setAgentName(row: SessionRow, agentId: number, name: unknown) {
