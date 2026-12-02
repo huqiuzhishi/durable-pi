@@ -169,6 +169,8 @@ export class Store {
   private unlockCatalog: () => void;
   private unlockShared?: () => void;
   private listeners = new Set<() => void>();
+  /** Optional resolver attaching background bot toggle state to session summaries. */
+  botOf?: (row: SessionRow) => { id: "dm" | "pr" | "oncall" | "remote"; enabled: boolean } | undefined;
   /** Saved thresholds per session; null when the session uses the defaults for its model. */
   private compactions = new Map<string, Partial<CompactionSettings> | null>();
   /** Task labels never change once known: tool names of pi.tool tasks, job titles of job runs. */
@@ -1246,6 +1248,7 @@ export class Store {
   // ------------------------------------------------------------ tree
 
   sessionSummaryBase(row: SessionRow) {
+    const bot = this.botOf?.(row);
     return {
       id: row.id,
       name: row.name,
@@ -1254,6 +1257,7 @@ export class Store {
       createdAt: row.createdAt,
       dbPath: row.dbPath,
       compaction: this.compactionOf(row.id),
+      ...(bot ? { bot } : {}),
     };
   }
 

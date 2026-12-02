@@ -264,3 +264,51 @@ test("slack: on call, the agent drafts for humans and high-urgency alerts in the
   assert.equal((await run({ server: "logs", tool: "search_logs", args: {} })).content[0].text, "rows");
   assert.deepEqual(gatewayCalls, ["search_logs"]);
 });
+
+test("slack: per-bot toggle pauses polling and skips missed messages on re-enable", async () => {
+  const t = await tempStore();
+  let searches = 0;
+  let dms: Parameters<typeof result>[0][] = [];
+  const slack: SlackApi = {
+    async call(tool, args) {
+      if (tool === "slack_read_user_profile") return JSON.stringify({ result: "User ID: UME\nReal Name: Me Myself\n" });
+      if (tool === "slack_search_public_and_private") {
+        searches++;
+        return String(args.filters).startsWith("to:") ? search(...dms) : search();
+      }
+      throw Error(`unexpected ${tool}`);
+    },
+  };
+  const me: SlackMe = { id: "", name: "" };
+  const ext = slackExtension(slack, me);
+  const store = await Store.open({ ...t.options, extensions: [ext] });
+  try {
+    const watcher = new SlackWatcher(store, slack, ext, me, { pollMs: 60_000, ignore: new Set() });
+    await watcher.poll();
+    const now = Date.now() / 1000;
+    dms = [{ channel: "DM (ID: D1)", from: "Ann (ID: U1)", ts: (now + 1).toFixed(6), text: "first" }];
+    await watcher.poll();
+    assert.deepEqual((await store.tree()).sessions.find((s) => s.name === "DM-bot")?.bot, { id: "dm", enabled: true });
+
+    // Pause dm: no Slack search calls while paused, tree reports enabled: false.
+    const before = searches;
+    assert.deepEqual(watcher.setBot("dm", false), { id: "dm", enabled: false });
+    assert.deepEqual((await store.tree()).sessions.find((s) => s.name === "DM-bot")?.bot, { id: "dm", enabled: false });
+    dms = [{ channel: "DM (ID: D2)", from: "Bob (ID: U2)", ts: (now + 2).toFixed(6), text: "while paused" }];
+    await watcher.poll();
+    assert.equal(searches, before);
+
+    // Re-enable dm (O1): advances watermark so messages from while paused are skipped; newer ones deliver.
+    assert.deepEqual(watcher.setBot("dm", true), { id: "dm", enabled: true });
+    dms = [
+      { channel: "DM (ID: D2)", from: "Bob (ID: U2)", ts: (Date.now() / 1000 - 5).toFixed(6), text: "while paused" },
+      { channel: "DM (ID: D3)", from: "Cara (ID: U3)", ts: (Date.now() / 1000 + 5).toFixed(6), text: "after resume" },
+    ];
+    await watcher.poll();
+    const names = (await store.agents(store.resolveSession("DM-bot"))).filter((a) => a.id !== 1).map((a) => a.name).sort();
+    assert.deepEqual(names, ["DM · Ann", "DM · Cara"]);
+  } finally {
+    await store.close();
+    await t.cleanup();
+  }
+});

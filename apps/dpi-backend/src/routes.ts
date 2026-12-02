@@ -5,7 +5,7 @@ import type { Conversation, Harness } from "@earendil-works/pi-durable";
 import { DEVICE_DOC_KINDS, type SessionRow, type Store } from "./store.js";
 import { agentStream, deviceStream, sessionStream } from "./streams.js";
 import { idempotent } from "./idempotency.js";
-import { invalid } from "./errors.js";
+import { invalid, notFound } from "./errors.js";
 
 type Async = (req: Request, res: Response) => Promise<unknown>;
 const route = (fn: Async) => (req: Request, res: Response, next: NextFunction) => fn(req, res).catch(next);
@@ -23,7 +23,11 @@ const int = (value: unknown, name: string) => {
   return n;
 };
 
-export function v1(store: Store) {
+export interface BotController {
+  setBot(id: string, enabled: boolean): { id: "dm" | "pr" | "oncall" | "remote"; enabled: boolean };
+}
+
+export function v1(store: Store, bots?: BotController) {
   const r = Router();
   const create = idempotent(store);
 
@@ -65,6 +69,14 @@ export function v1(store: Store) {
       const kind = param(req, "kind");
       if (!DEVICE_DOC_KINDS.includes(kind)) throw invalid(`Unknown device document ${kind}`);
       res.json({ kind, ...(await store.deviceDoc(kind)) });
+    }),
+  );
+  r.patch(
+    "/bots/:id",
+    route(async (req, res) => {
+      if (!bots) throw notFound("Slack bots are not enabled on this device");
+      if (typeof req.body?.enabled !== "boolean") throw invalid("enabled must be a boolean");
+      res.json(bots.setBot(param(req, "id"), req.body.enabled));
     }),
   );
 

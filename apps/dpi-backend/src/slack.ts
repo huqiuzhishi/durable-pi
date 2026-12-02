@@ -16,6 +16,8 @@ import {
   type ConversationId,
   type Extension,
 } from "@earendil-works/pi-durable";
+import type { BotId, SessionBot } from "../../dpi-sdk/src/api.js";
+import { invalid, notFound } from "./errors.js";
 import type { SessionRow, Store } from "./store.js";
 import { PrReview, type ReviewRequest } from "./pr-review.js";
 
@@ -420,6 +422,7 @@ export class SlackWatcher {
   private remotePolling = false;
   private stopped = false;
   private reviewsMigrated = false;
+  private identifying?: Promise<void>;
   /** Until then the remote channel is polled every 30 s; each message of yours extends it. */
   private activeUntil = 0;
   private readonly waits = new AbortController();
@@ -454,6 +457,46 @@ export class SlackWatcher {
       store.catalog.exec("ALTER TABLE slack_remote ADD COLUMN threadTs TEXT");
     if (!(store.catalog.prepare("PRAGMA table_info(slack_threads)").all() as { name: string }[]).some((c) => c.name === "lastAt"))
       store.catalog.exec("ALTER TABLE slack_threads ADD COLUMN lastAt INTEGER NOT NULL DEFAULT 0");
+    store.botOf = (row) => this.botForSession(row);
+  }
+
+  botEnabled(id: BotId) {
+    return this.meta(`bot_${id}`) !== "0";
+  }
+
+  private botConfigured(id: BotId) {
+    if (id === "dm") return true;
+    if (id === "pr") return !!this.options.review;
+    if (id === "oncall") return !!this.options.oncall;
+    return !!this.options.remote;
+  }
+
+  botForSession(row: SessionRow): SessionBot | undefined {
+    if (this.meta("slack_session") === row.id) return { id: "dm", enabled: this.botEnabled("dm") };
+    if (this.options.review && this.meta("pr_session") === row.id) return { id: "pr", enabled: this.botEnabled("pr") };
+    if (this.options.oncall && this.meta("oncall_session") === row.id)
+      return { id: "oncall", enabled: this.botEnabled("oncall") };
+    if (this.options.remote && row.name.toLowerCase() === this.options.remote.session.toLowerCase())
+      return { id: "remote", enabled: this.botEnabled("remote") };
+    return undefined;
+  }
+
+  setBot(rawId: string, enabled: boolean): SessionBot {
+    if (!["dm", "pr", "oncall", "remote"].includes(rawId)) throw invalid(`Unknown bot "${rawId}"`);
+    const id = rawId as BotId;
+    if (!this.botConfigured(id)) throw notFound(`Bot "${id}" is not configured on this device`);
+    const was = this.botEnabled(id);
+    this.setMeta(`bot_${id}`, enabled ? "1" : "0");
+    // Re-enabling starts fresh from now so messages sent while paused do not burst drafts.
+    if (!was && enabled) {
+      const now = String(Date.now() / 1000);
+      if (id === "dm") this.setMeta("slack_since", now);
+      else if (id === "oncall") this.setMeta("slack_oncall_since", now);
+      else if (id === "remote") this.setMeta("slack_remote_since", now);
+    }
+    console.log(`[slack] bot ${id}: ${enabled ? "on" : "off"}`);
+    this.store.notify();
+    return { id, enabled };
   }
 
   start() {
@@ -489,9 +532,10 @@ export class SlackWatcher {
   }
 
   private async pollOnCallSafe() {
-    if (this.oncallPolling || !this.options.oncall || !this.me.id) return;
+    if (this.oncallPolling || !this.options.oncall || !this.botEnabled("oncall")) return;
     this.oncallPolling = true;
     try {
+      await this.ensureIdentified();
       await this.pollOnCall();
       await this.pruneThreads();
     } catch (e) {
@@ -502,9 +546,10 @@ export class SlackWatcher {
   }
 
   private async pollRemoteSafe() {
-    if (this.remotePolling || !this.me.id) return;
+    if (this.remotePolling || !this.options.remote || !this.botEnabled("remote")) return;
     this.remotePolling = true;
     try {
+      await this.ensureIdentified();
       await this.pollRemote();
     } catch (e) {
       const text = e instanceof Error ? e.message : String(e);
@@ -513,6 +558,14 @@ export class SlackWatcher {
     } finally {
       this.remotePolling = false;
     }
+  }
+
+  private async ensureIdentified() {
+    if (this.me.id) return;
+    this.identifying ??= this.identify().finally(() => {
+      this.identifying = undefined;
+    });
+    await this.identifying;
   }
 
   private meta(key: string) {
@@ -543,10 +596,10 @@ export class SlackWatcher {
   }
 
   private async pollMain() {
-    if (this.polling) return;
+    if (this.polling || !this.botEnabled("dm")) return;
     this.polling = true;
     try {
-      if (!this.me.id) await this.identify();
+      await this.ensureIdentified();
       await this.migrateReviews();
       const search = async (keywords: string[], filters: string) =>
         parseSearch(
@@ -867,7 +920,7 @@ export class SlackWatcher {
   /** One review agent per pull request. Follow-ups reuse it and move it to end of PR-bot. */
   async startReview(r: ReviewRequest) {
     const review = this.options.review;
-    if (!review) throw Error("PR reviews are off");
+    if (!review || !this.botEnabled("pr")) throw Error("PR reviews are off");
     await this.migrateReviews();
     const row = await this.reviewSession();
     const h = this.store.harness(row);

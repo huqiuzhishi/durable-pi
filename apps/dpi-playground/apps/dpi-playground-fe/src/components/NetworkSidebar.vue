@@ -77,6 +77,10 @@ async function action(node: TreeNode, name: string) {
         select({ deviceId: device.id, sessionId: s.id, agentId: created.id });
         notify("New agent. Same session, same shared App State.");
       }
+    } else if (name === "toggle-bot" && s.bot) {
+      const next = !s.bot.enabled;
+      const updated = await attempt(() => client.setBot(s.bot!.id, next));
+      if (updated) notify(`${s.name} ${updated.enabled ? "enabled" : "paused"}.`);
     } else if (name === "rename")
       ui.dialog = {
         kind: "prompt",

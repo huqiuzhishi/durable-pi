@@ -3,6 +3,7 @@ import type {
   AgentDetail,
   AgentExtensions,
   AgentSummary,
+  BotId,
   CompactionSettings,
   GitDiff,
   CreateAgentBody,
@@ -15,6 +16,7 @@ import type {
   Frame,
   Page,
   SendResult,
+  SessionBot,
   SessionSummary,
   TaskOutcome,
   WhenBusy,
@@ -137,6 +139,9 @@ export class DpiClient {
   }
   deviceEvents(signal: AbortSignal, docs: string[] = []) {
     return this.stream(`/v1/events${docs.length ? `?docs=${docs.map(enc).join(",")}` : ""}`, signal);
+  }
+  setBot(id: BotId, enabled: boolean) {
+    return this.request<SessionBot>("PATCH", `/v1/bots/${enc(id)}`, { enabled });
   }
 
   // ------------------------------------------------------------ sessions

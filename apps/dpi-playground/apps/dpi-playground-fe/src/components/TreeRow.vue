@@ -131,6 +131,22 @@ const title = computed(() => {
       <span v-if="background" class="bg-count" :title="`${background} background task(s)`"
         ><i class="dot bg" />{{ background }} bg</span
       >
+      <button
+        v-if="session.bot"
+        class="bot-toggle"
+        :class="{ on: session.bot.enabled }"
+        :disabled="!online"
+        :aria-pressed="session.bot.enabled"
+        :aria-label="`${session.bot.enabled ? 'Disable' : 'Enable'} ${label}`"
+        :title="
+          session.bot.enabled
+            ? `${label} is on — click to pause`
+            : `${label} is paused — click to enable`
+        "
+        @click.stop="emit('action', 'toggle-bot')"
+      >
+        {{ session.bot.enabled ? "on" : "off" }}
+      </button>
       <span class="acts" @click.stop>
         <button
           class="icon-button"

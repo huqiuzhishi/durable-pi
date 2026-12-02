@@ -121,6 +121,13 @@ export interface AgentStatus {
 
 export type AgentSummary = AgentRef & AgentStatus;
 
+export type BotId = "dm" | "pr" | "oncall" | "remote";
+
+export interface SessionBot {
+  id: BotId;
+  enabled: boolean;
+}
+
 export interface SessionSummary {
   id: string;
   name: string;
@@ -133,6 +140,8 @@ export interface SessionSummary {
   agents: AgentSummary[];
   /** Automatic compaction thresholds, shared by every agent of the session. */
   compaction?: CompactionSettings;
+  /** Present when a background bot owns this session; toggled via `PATCH /v1/bots/:id`. */
+  bot?: SessionBot;
 }
 
 /**
