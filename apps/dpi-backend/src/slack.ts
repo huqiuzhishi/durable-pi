@@ -1,5 +1,5 @@
 // Personal Slack agent. A watcher polls Slack through the Roblox MCP Gateway for DMs and mentions of you, and gives each
-// Slack thread (or DM) its own durable agent in the "Slack" session. The agent reads Slack and saves its reply as a Slack
+// Slack thread (or DM) its own durable agent in the "DM-bot" session (and on-call messages in "Oncall-bot"). The agent reads Slack and saves its reply as a Slack
 // draft. It has no tool that sends: you review the draft in Slack and send it yourself.
 // While PagerDuty shows you on call, it also answers new human messages and high-urgency PagerDuty alerts in your
 // team's on-call channel. On-call agents can also read production logs and metrics; nothing they have writes.
@@ -106,9 +106,8 @@ export function gatewayClient(server: string, bin = process.env.DPI_SLACK_MCP_GA
           env: { MCP_GATEWAY_TOKEN: await gatewayToken(), MCP_GW_SERVER: server },
         });
       } catch (e) {
-        if (attempt >= 2) throw e;
-        if (/Too Many Requests|\b429\b/.test(String(e))) await new Promise((r) => setTimeout(r, 5000 * (attempt + 1)));
-        else lca.token = "";
+        if (attempt >= 2 || /Too Many Requests|\b429\b/.test(String(e))) throw e;
+        lca.token = "";
       }
     }
   };
@@ -415,11 +414,13 @@ export class SlackWatcher {
   private timer?: NodeJS.Timeout;
   private polling = false;
   private onCall = { active: false, checkedAt: 0 };
+  private oncallTimer?: NodeJS.Timeout;
+  private oncallPolling = false;
   private remoteTimer?: NodeJS.Timeout;
   private remotePolling = false;
   private stopped = false;
   private reviewsMigrated = false;
-  /** Until then the remote channel is polled every 10 s; each message of yours extends it. */
+  /** Until then the remote channel is polled every 30 s; each message of yours extends it. */
   private activeUntil = 0;
   private readonly waits = new AbortController();
   private readonly posting = new Set<string>();
@@ -432,7 +433,7 @@ export class SlackWatcher {
     private readonly options: {
       pollMs: number;
       ignore: ReadonlySet<string>;
-      oncall?: { channel: string; extension: Extension; active: () => Promise<boolean> };
+      oncall?: { channel: string; extension: Extension; active: () => Promise<boolean>; pollMs?: number };
       /** `extension` is the review agents' extension; `start` gives thread agents start_pr_review. */
       review?: {
         extension: Extension;
@@ -440,7 +441,7 @@ export class SlackWatcher {
         author: (pr: ReviewRequest["pr"]) => Promise<string>;
       };
       /** Your own messages in `channel` drive agents in `session` (or `@session/agent`); answers are posted there only. */
-      remote?: { channel: string; session: string };
+      remote?: { channel: string; session: string; pollMs?: number };
     },
   ) {
     store.catalog.exec(`CREATE TABLE IF NOT EXISTS slack_threads(sessionId TEXT NOT NULL,key TEXT NOT NULL,conversationId INTEGER NOT NULL,PRIMARY KEY(sessionId,key));
@@ -457,12 +458,22 @@ export class SlackWatcher {
 
   start() {
     this.timer = setInterval(() => void this.pollMain(), this.options.pollMs);
-    void this.pollMain().then(() => this.remoteLoop());
+    if (this.options.oncall) {
+      this.oncallTimer = setInterval(
+        () => void this.pollOnCallSafe(),
+        this.options.oncall.pollMs ?? this.options.pollMs,
+      );
+    }
+    void this.pollMain().then(() => {
+      void this.pollOnCallSafe();
+      void this.remoteLoop();
+    });
   }
 
   stop() {
     this.stopped = true;
     clearInterval(this.timer);
+    clearInterval(this.oncallTimer);
     clearTimeout(this.remoteTimer);
     this.waits.abort();
   }
@@ -473,7 +484,21 @@ export class SlackWatcher {
     await this.pollRemoteSafe();
     if (this.stopped) return;
     const fast = Date.now() < this.activeUntil;
-    this.remoteTimer = setTimeout(() => void this.remoteLoop(), fast ? 10_000 : this.options.pollMs);
+    const idleMs = this.options.remote.pollMs ?? this.options.pollMs;
+    this.remoteTimer = setTimeout(() => void this.remoteLoop(), fast ? 30_000 : idleMs);
+  }
+
+  private async pollOnCallSafe() {
+    if (this.oncallPolling || !this.options.oncall || !this.me.id) return;
+    this.oncallPolling = true;
+    try {
+      await this.pollOnCall();
+      await this.pruneThreads();
+    } catch (e) {
+      console.error("[slack] oncall:", e instanceof Error ? e.message : e);
+    } finally {
+      this.oncallPolling = false;
+    }
   }
 
   private async pollRemoteSafe() {
@@ -510,10 +535,10 @@ export class SlackWatcher {
     console.log(`[slack] watching DMs and mentions of ${this.me.name} (${id}) every ${this.options.pollMs / 1000}s`);
   }
 
-  /** One pass: find new DMs and mentions, and hand each to its thread's agent once. */
-  /** One pass of everything: the DM, mention and on-call searches, then the remote channel. */
+  /** One pass of everything: the DM, mention, on-call and remote loops. */
   async poll() {
     await this.pollMain();
+    await this.pollOnCallSafe();
     await this.pollRemoteSafe();
   }
 
@@ -529,16 +554,17 @@ export class SlackWatcher {
             keywords,
             filters,
             natural_language_query: "",
+            sort: "timestamp",
+            sort_dir: "desc",
+            include_context: false,
             limit: 20,
           }),
         );
-      // Search returns at most 20 results. DMs come newest first; mentions come by relevance, so one day per query.
       const mention = `<@${this.me.id}>`;
       const found = (
         await Promise.all([
           search([], `to:${mention} after:${pacificDay(2)}`),
-          search([mention], `on:${pacificDay(0)}`),
-          search([mention], `on:${pacificDay(1)}`),
+          search([mention], `after:${pacificDay(2)}`),
         ])
       ).flat();
       const since = Number(this.meta("slack_since"));
@@ -547,7 +573,6 @@ export class SlackWatcher {
         if (this.options.ignore.has(m.channel) || this.options.ignore.has(m.user)) continue;
         await this.once(m, "direct");
       }
-      await this.pollOnCall();
       await this.pruneThreads();
     } catch (e) {
       console.error("[slack]", e instanceof Error ? e.message : e);
@@ -604,10 +629,13 @@ export class SlackWatcher {
    * missing: the working note, or a `----` line, which ends every answer.
    */
   private isOwnPost(m: SlackMessage) {
+    const clean = m.text.replace(/^> ?/gm, "");
     return (
       !!this.store.catalog.prepare("SELECT 1 FROM remote_posts WHERE ts=?").get(m.ts) ||
-      /^_Working on it \(.+\)_$/m.test(m.text) ||
-      /^----$/m.test(m.text)
+      /^_?Working on it \(.+\)_?$/m.test(clean) ||
+      /^----$/m.test(clean) ||
+      /^Not (?:sent|answered): /m.test(clean) ||
+      clean.includes("… (cut; the full answer is in the hub)")
     );
   }
 
@@ -624,7 +652,11 @@ export class SlackWatcher {
     if (!since) this.setMeta("slack_remote_since", String((since = Date.now() / 1000)));
     const seen = (ts: string) => !!db.prepare("SELECT 1 FROM slack_remote WHERE ts=?").get(ts);
     const mine = (m: SlackMessage) => Number(m.ts) > since && !m.bot && m.user === this.me.id && !seen(m.ts);
-    const strip = (text: string) => text.replace(new RegExp(`^\\s*<@${this.me.id}(\\|[^>]*)?>\\s*`), "");
+    const strip = (text: string) =>
+      text
+        .replace(/^> ?/gm, "")
+        .replace(new RegExp(`^\\s*<@${this.me.id}(\\|[^>]*)?>\\s*`), "")
+        .trim();
     type Thread = { threadTs: string; sessionId: string; conversationId: number; target: string; replies: number };
     const thread = (ts: string) => db.prepare("SELECT * FROM remote_threads WHERE threadTs=?").get(ts) as Thread | undefined;
 
@@ -639,7 +671,7 @@ export class SlackWatcher {
       this.store.unarchiveAgent(row, c.id as number);
       db.prepare("INSERT INTO slack_remote(ts,sessionId,submissionId,target,posted,threadTs) VALUES(?,?,?,?,0,?)").run(ts, row.id, submission.id as number, t.target, t.threadTs);
       db.prepare("UPDATE remote_threads SET lastAt=?,archived=0 WHERE threadTs=?").run(Date.now(), t.threadTs);
-      this.activeUntil = Date.now() + 10 * 60_000;
+      this.activeUntil = Date.now() + 3 * 60_000;
       await this.post(`_Working on it (${t.target} on ${this.store.name})_`, t.threadTs).catch((e) =>
         console.error("[slack] remote note:", e instanceof Error ? e.message : e),
       );
@@ -648,10 +680,27 @@ export class SlackWatcher {
     const medium = async (row: SessionRow, id: number) =>
       this.store.configure(row, (await this.store.resolveAgent(row.id, String(id))).c, { thinkingLevel: "medium" });
 
-    const top = parseChannel(await this.slack.call("slack_read_channel", { channel_id: remote.channel, limit: 50 }), remote.channel);
-    for (const m of top.sort((a, b) => Number(a.ts) - Number(b.ts))) {
-      if (!mine(m) || this.isOwnPost(m)) continue;
+    // Search uses Slack's separate search quota instead of the tighter channel-history quota, and includes thread replies.
+    const found = parseSearch(
+      await this.slack.call("slack_search_public_and_private", {
+        keywords: [],
+        filters: `in:<#${remote.channel}> from:<@${this.me.id}>`,
+        natural_language_query: "",
+        sort: "timestamp",
+        sort_dir: "desc",
+        include_context: false,
+        limit: 20,
+      }),
+    );
+    for (const m of found.sort((a, b) => Number(a.ts) - Number(b.ts))) {
+      if (m.channel !== remote.channel || !mine(m) || this.isOwnPost(m)) continue;
       const text = strip(m.text);
+      if (!text) continue;
+      if (m.threadTs) {
+        const t = thread(m.threadTs);
+        if (t) await deliver(t, m.ts, text);
+        continue;
+      }
       const routed = text.match(/^@([^\s/]+)\/(\S+)\s*([\s\S]*)$/);
       const content = routed ? routed[3] : text;
       if (!content.trim()) continue;
@@ -675,28 +724,12 @@ export class SlackWatcher {
           await medium(row, id);
         }
         const name = (await this.store.agents(row)).find((a) => a.id === id)?.name ?? `#${id}`;
-        db.prepare("INSERT OR REPLACE INTO remote_threads VALUES(?,?,?,?,?,?,?,0)").run(m.ts, row.id, id, `${row.name}/${name}`, owned, m.replies ?? 0, Date.now());
+        db.prepare("INSERT OR REPLACE INTO remote_threads VALUES(?,?,?,?,?,?,?,0)").run(m.ts, row.id, id, `${row.name}/${name}`, owned, 0, Date.now());
         await deliver(thread(m.ts)!, m.ts, content);
       } catch (e) {
         db.prepare("INSERT INTO slack_remote(ts,sessionId,submissionId,target,posted,threadTs) VALUES(?,?,?,?,1,?)").run(m.ts, "", 0, "", m.ts);
         await this.post(`Not sent: ${e instanceof Error ? e.message : e}\n----`, m.ts);
       }
-    }
-
-    // A thread is read only when its reply count grew past what this watcher posted or handled.
-    for (const m of top) {
-      const t = thread(m.ts);
-      if (!t || (m.replies ?? 0) <= t.replies) continue;
-      const replies = parseThread(
-        await this.slack.call("slack_read_thread", { channel_id: remote.channel, message_ts: m.ts }),
-        remote.channel,
-      ).filter((r) => r.ts !== m.ts);
-      for (const r of replies.sort((a, b) => Number(a.ts) - Number(b.ts))) {
-        if (!mine(r) || this.isOwnPost(r)) continue;
-        const content = strip(r.text);
-        if (content.trim()) await deliver(t, r.ts, content);
-      }
-      db.prepare("UPDATE remote_threads SET replies=MAX(replies,?) WHERE threadTs=?").run(m.replies ?? 0, m.ts);
     }
 
     for (const r of db.prepare("SELECT * FROM slack_remote WHERE posted=0").all() as RemoteRequest[]) {
@@ -717,21 +750,23 @@ export class SlackWatcher {
     }
   }
 
-  /** Keep only the 20 most recently active Slack message agents visible. Archived threads return on a new message. */
+  /** Keep only the 20 most recently active Slack message agents visible per session. Archived threads return on a new message. */
   private async pruneThreads() {
-    const sessionId = this.meta("slack_session");
-    const row = sessionId && this.store.list().find((r) => r.id === sessionId);
-    if (!row) return;
-    const old = this.store.catalog
-      .prepare(`SELECT t.conversationId FROM slack_threads t
-        LEFT JOIN conversation_archived a ON a.sessionId=t.sessionId AND a.conversationId=t.conversationId
-        WHERE t.sessionId=? AND a.conversationId IS NULL
-        ORDER BY t.lastAt DESC,t.conversationId DESC LIMIT -1 OFFSET 20`)
-      .all(row.id) as { conversationId: number }[];
-    const h = this.store.harness(row);
-    for (const { conversationId } of old) {
-      const c = await h.conversation(conversationId as ConversationId, ctx);
-      if (c) await this.store.archiveAgent(row, c);
+    for (const meta of ["slack_session", "oncall_session"]) {
+      const sessionId = this.meta(meta);
+      const row = sessionId && this.store.list().find((r) => r.id === sessionId);
+      if (!row) continue;
+      const old = this.store.catalog
+        .prepare(`SELECT t.conversationId FROM slack_threads t
+          LEFT JOIN conversation_archived a ON a.sessionId=t.sessionId AND a.conversationId=t.conversationId
+          WHERE t.sessionId=? AND a.conversationId IS NULL
+          ORDER BY t.lastAt DESC,t.conversationId DESC LIMIT -1 OFFSET 20`)
+        .all(row.id) as { conversationId: number }[];
+      const h = this.store.harness(row);
+      for (const { conversationId } of old) {
+        const c = await h.conversation(conversationId as ConversationId, ctx);
+        if (c) await this.store.archiveAgent(row, c);
+      }
     }
   }
 
@@ -882,7 +917,11 @@ export class SlackWatcher {
   }
 
   private session() {
-    return this.namedSession("slack_session", "Slack");
+    return this.namedSession("slack_session", "DM-bot");
+  }
+
+  private oncallSession() {
+    return this.namedSession("oncall_session", "Oncall-bot");
   }
 
   private reviewSession() {
@@ -890,7 +929,7 @@ export class SlackWatcher {
   }
 
   private async deliver(m: SlackMessage, kind: Kind) {
-    const row = await this.session();
+    const row = kind === "direct" ? await this.session() : await this.oncallSession();
     const h = this.store.harness(row);
     // Channel mentions are answered in the mention's thread; a DM without a thread is one ongoing conversation.
     const threadTs = m.threadTs ?? (isDirect(m) ? undefined : m.ts);

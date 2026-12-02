@@ -70,7 +70,7 @@ test("pr review: one review agent per pull request, pending GitHub review only",
       ignore: new Set(),
       review: { extension: review, start, author: async (pr) => (pr.repo === "widgets" ? "ann" : "bob") },
     });
-    const legacySession = await store.create({ name: "Slack", cwd: t.work, model: store.routedModel() });
+    const legacySession = await store.create({ name: "DM-bot", cwd: t.work, model: store.routedModel() });
     store.catalog.prepare("INSERT INTO meta(key,value) VALUES('slack_session',?)").run(legacySession.id);
     const legacyRow = store.row(legacySession.id);
     const legacyHarness = store.harness(legacyRow);
@@ -104,7 +104,7 @@ test("pr review: one review agent per pull request, pending GitHub review only",
     await watcher.poll();
     polls++;
     await watcher.poll();
-    const session = store.resolveSession("Slack");
+    const session = store.resolveSession("DM-bot");
     const h = store.harness(session);
     const named = async (name: string) => (await store.agents(session)).filter((a) => a.name === name);
     const conv = async (id: number) => (await h.conversation(id as never, ctx))!;

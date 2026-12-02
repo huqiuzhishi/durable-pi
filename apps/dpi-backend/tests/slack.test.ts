@@ -74,7 +74,9 @@ test("slack: watcher gives each thread one agent, delivers once, drafts without 
       if (tool === "slack_send_message_draft") return JSON.stringify({ result: "ok" });
       if (tool !== "slack_search_public_and_private") throw Error(`unexpected ${tool}`);
       const filters = String(args.filters);
-      return filters.startsWith("to:") ? search(...dms) : filters.includes("on:") && calls.filter((c) => c.tool === tool).length % 3 === 2 ? search(...mentions) : search();
+      assert.equal(args.sort, "timestamp");
+      assert.equal(args.sort_dir, "desc");
+      return filters.startsWith("to:") ? search(...dms) : search(...mentions);
     },
   };
   const me: SlackMe = { id: "", name: "" };
@@ -98,7 +100,7 @@ test("slack: watcher gives each thread one agent, delivers once, drafts without 
     await watcher.poll();
     await watcher.poll(); // the same results again change nothing
 
-    const session = store.resolveSession("Slack");
+    const session = store.resolveSession("DM-bot");
     const agents = (await store.agents(session)).filter((a) => a.id !== 1);
     assert.deepEqual(agents.map((a) => a.name).sort(), ["#eng · Bob", "DM · Ann"]);
     const h = store.harness(session);
@@ -155,7 +157,7 @@ test("slack: only the 20 latest message agents stay visible", async () => {
     }));
     await watcher.poll();
 
-    const session = store.resolveSession("Slack");
+    const session = store.resolveSession("DM-bot");
     let visible = (await store.sessionSummary(session)).agents.filter((a) => a.id !== 1);
     assert.equal(visible.length, 20);
     assert.ok(!visible.some((a) => a.name === "DM · Person 0" || a.name === "DM · Person 1"));
@@ -227,7 +229,7 @@ test("slack: on call, the agent drafts for humans and high-urgency alerts in the
   try {
     channel = [human(ts(5), "Karun", "U07", "before the shift")];
     await watcher(false).poll(); // off call: the channel is not read
-    assert.throws(() => store.resolveSession("Slack"), /No session/);
+    assert.throws(() => store.resolveSession("Oncall-bot"), /No session/);
     const on = watcher(true);
     channel = [];
     await on.poll(); // the shift starts now; earlier messages stay history
@@ -241,7 +243,7 @@ test("slack: on call, the agent drafts for humans and high-urgency alerts in the
     ];
     await on.poll();
     await on.poll();
-    const session = store.resolveSession("Slack");
+    const session = store.resolveSession("Oncall-bot");
     const agents = (await store.agents(session)).filter((a) => a.id !== 1);
     assert.deepEqual(agents.map((a) => a.name).sort(), ["#ts-oncall · Karun", "Alert · Backlog_High"]);
     const h = store.harness(session);

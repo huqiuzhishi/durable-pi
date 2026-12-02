@@ -5,14 +5,20 @@ import { Store } from "../src/store.js";
 import { slackExtension, SlackWatcher, type SlackApi, type SlackMe } from "../src/slack.js";
 import { faux, tempStore, until } from "./helpers.js";
 
-const msg = (ts: string, id: string, text: string, replies = 0) =>
-  `=== Message from Someone <x@roblox.com> (${id}) at 2026-11-03 13:49:21 PST === \nMessage TS: ${ts}\n${text}\n${replies ? `Thread: ${replies} replies (latest: 2026-11-03 14:00:00 PST)\n` : ""}\n`;
+const searchBlock = (m: { ts: string; id: string; text: string; threadTs?: string }, i: number, total: number) => {
+  const link = `https://x.slack.com/archives/C_ME/p${m.ts.replace(".", "")}${m.threadTs ? `?thread_ts=${m.threadTs}&cid=C_ME` : ""}`;
+  const quoted = m.text
+    .split("\n")
+    .map((line) => `> ${line}`)
+    .join("\n");
+  return `### Result ${i + 1} of ${total}\nChannel: #personal-bot (ID: C_ME)\nFrom: Someone <x@roblox.com> (ID: ${m.id}) \nTime: 2026-11-03 13:49:21 PST\nMessage_ts: ${m.ts}\nPermalink: [link](${link})\nText: \n${quoted}\n---\n`;
+};
 
 test("slack remote: a thread per conversation, follow-ups in the thread, posts only in the channel", async () => {
   const t = await tempStore();
   const now = Date.now() / 1000;
   const ts = (s: number) => (now + s).toFixed(6);
-  // Top-level messages, and each thread's replies, as Slack holds them; the watcher's own posts are added to their thread.
+  // Top-level messages, and each thread's replies, as Slack search returns them; the watcher's own posts are added to their thread.
   let top: { ts: string; id: string; text: string }[] = [];
   const threads = new Map<string, { ts: string; id: string; text: string }[]>();
   const posts: Record<string, unknown>[] = [];
@@ -20,20 +26,14 @@ test("slack remote: a thread per conversation, follow-ups in the thread, posts o
   const slack: SlackApi = {
     async call(tool, args) {
       if (tool === "slack_read_user_profile") return JSON.stringify({ result: "User ID: UME\nReal Name: Me Myself\n" });
-      if (tool === "slack_search_public_and_private") return JSON.stringify({ results: "## Messages (0 results)" });
-      assert.equal(args.channel_id, "C_ME");
-      if (tool === "slack_read_channel")
+      if (tool === "slack_search_public_and_private") {
+        if (!String(args.filters).includes("in:<#C_ME>")) return JSON.stringify({ results: "## Messages (0 results)" });
+        const all = [
+          ...top.map((m) => ({ ...m })),
+          ...[...threads.entries()].flatMap(([threadTs, rs]) => rs.map((r) => ({ ...r, threadTs }))),
+        ].sort((a, b) => Number(b.ts) - Number(a.ts));
         return JSON.stringify({
-          messages: `Channel: #personal-bot (C_ME)\n\n${top.map((m) => msg(m.ts, m.id, m.text, threads.get(m.ts)?.length ?? 0)).join("")}`,
-        });
-      if (tool === "slack_read_thread") {
-        const parent = top.find((m) => m.ts === args.message_ts)!;
-        const replies = threads.get(parent.ts) ?? [];
-        // slack_read_thread's own layout; the gateway appends a "Sent using" line to messages it sent.
-        const block = (m: { ts: string; id: string; text: string }) =>
-          `From: Someone <x@roblox.com> (${m.id})\nTime: 2026-11-03 17:25:45 PST\nMessage TS: ${m.ts}\n${m.text}${m.text.includes(" on test") ? "\n*Sent using* IAP Credential Broker — Slack" : ""}\n`;
-        return JSON.stringify({
-          messages: `=== THREAD PARENT MESSAGE ===\n${block(parent)}\n=== THREAD REPLIES (${replies.length} total) ===\n\n${replies.map((r, i) => `--- Reply ${i + 1} of ${replies.length} ---\n${block(r)}`).join("\n")}`,
+          results: `## Messages (${all.length} results)\n${all.map((m, i) => searchBlock(m, i, all.length)).join("")}`,
         });
       }
       if (tool === "slack_send_message") {

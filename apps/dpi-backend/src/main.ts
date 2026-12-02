@@ -27,6 +27,7 @@ const oncall = oncallExt
   ? {
       channel: oncallChannel!,
       extension: oncallExt,
+      pollMs: Number(process.env.DPI_ONCALL_POLL_SECONDS ?? 90) * 1000,
       active: pagerdutyOnCall(
         process.env.DPI_ONCALL_PD_CLI ?? join(homedir(), ".local/share/dpi/pd_cli.py"),
         process.env.DPI_ONCALL_PD_POLICY ?? "",
@@ -46,7 +47,11 @@ const prStartExt = prReviewExt && prStartExtension(me, (r) => watcher!.startRevi
 const extensions = [slackExt, oncallExt, prReviewExt, prStartExt].filter((e) => !!e);
 // DPI_REMOTE_CHANNEL: your own messages in that Slack channel drive agents here; answers are posted back there.
 const remote = process.env.DPI_REMOTE_CHANNEL
-  ? { channel: process.env.DPI_REMOTE_CHANNEL, session: process.env.DPI_REMOTE_SESSION ?? "slack-bot" }
+  ? {
+      channel: process.env.DPI_REMOTE_CHANNEL,
+      session: process.env.DPI_REMOTE_SESSION ?? "slack-bot",
+      pollMs: Number(process.env.DPI_REMOTE_POLL_SECONDS ?? 120) * 1000,
+    }
   : undefined;
 const store = await Store.open({
   dataDir: config.dataDir,
