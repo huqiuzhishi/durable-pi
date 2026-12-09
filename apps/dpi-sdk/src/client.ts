@@ -19,6 +19,7 @@ import type {
   SessionBot,
   SessionSummary,
   TaskOutcome,
+  UploadResult,
   WhenBusy,
   WireEntry,
 } from "./api.js";
@@ -142,6 +143,9 @@ export class DpiClient {
   }
   setBot(id: BotId, enabled: boolean) {
     return this.request<SessionBot>("PATCH", `/v1/bots/${enc(id)}`, { enabled });
+  }
+  uploadFile(name: string, data: string) {
+    return this.request<UploadResult>("POST", "/v1/uploads", { name, data }, { timeoutMs: 60_000 });
   }
 
   // ------------------------------------------------------------ sessions

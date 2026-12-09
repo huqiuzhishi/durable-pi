@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { ArrowUp, ChevronDown, Clock3, Octagon, X } from "lucide-vue-next";
-import type { WhenBusy } from "@sdk/api";
+import { ArrowUp, ChevronDown, Clock3, Octagon, Upload, X } from "lucide-vue-next";
+import { MAX_UPLOAD_BYTES, type WhenBusy } from "@sdk/api";
 import { newId } from "../client/ids";
 import { commands, parseCommand, type SlashCommand } from "../client/commands";
+import { message } from "../client/hub";
 import {
   agentHandle,
   agentState,
   attempt,
   busy,
+  client,
   device,
   interrupt,
   interrupting,
@@ -19,6 +21,117 @@ import {
 
 const mode = ref<WhenBusy>("followUp");
 const pending = ref(false);
+const textarea = ref<HTMLTextAreaElement>();
+const dragging = ref(false);
+const uploading = ref(false);
+const dropError = ref("");
+let dragDepth = 0;
+
+const hasDroppedFiles = (transfer: DataTransfer | null) =>
+  Boolean(transfer && transfer.types.includes("Files"));
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener("load", () => {
+      if (typeof reader.result !== "string") return reject(new Error(`Could not read ${file.name}`));
+      const comma = reader.result.indexOf(",");
+      resolve(comma === -1 ? "" : reader.result.slice(comma + 1));
+    });
+    reader.addEventListener("error", () => reject(new Error(`Could not read ${file.name}`)));
+    reader.readAsDataURL(file);
+  });
+}
+
+function insertAtCursor(snippet: string) {
+  const el = textarea.value;
+  const current = ui.composer;
+  const start = el ? el.selectionStart : current.length;
+  const end = el ? el.selectionEnd : current.length;
+  const before = current.slice(0, start);
+  const after = current.slice(end);
+  const lead = before && !/\s$/.test(before) ? " " : "";
+  const trail = !after || !/^\s/.test(after) ? " " : "";
+  ui.composer = `${before}${lead}${snippet}${trail}${after}`;
+  const pos = before.length + lead.length + snippet.length + trail.length;
+  void nextTick(() => {
+    el?.focus();
+    el?.setSelectionRange(pos, pos);
+  });
+}
+
+function onDragEnter(e: DragEvent) {
+  if (!hasDroppedFiles(e.dataTransfer) || !online.value || !client.value) return;
+  e.preventDefault();
+  dragDepth++;
+  dragging.value = true;
+}
+
+function onDragOver(e: DragEvent) {
+  if (!hasDroppedFiles(e.dataTransfer) || !online.value || !client.value) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+}
+
+function onDragLeave(e: DragEvent) {
+  if (!hasDroppedFiles(e.dataTransfer)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) dragging.value = false;
+}
+
+async function onDrop(e: DragEvent) {
+  dragDepth = 0;
+  dragging.value = false;
+  if (!hasDroppedFiles(e.dataTransfer) || !online.value || !client.value) return;
+  e.preventDefault();
+  e.stopPropagation();
+  dropError.value = "";
+
+  const items = Array.from(e.dataTransfer?.items ?? []);
+  let skippedDirs = 0;
+  const dropped: File[] = [];
+  if (items.length > 0) {
+    for (const item of items) {
+      if (item.kind !== "file") continue;
+      if (item.webkitGetAsEntry?.()?.isDirectory) {
+        skippedDirs++;
+        continue;
+      }
+      const file = item.getAsFile();
+      if (file) dropped.push(file);
+    }
+  } else {
+    dropped.push(...Array.from(e.dataTransfer?.files ?? []));
+  }
+  if (!dropped.length) {
+    if (skippedDirs > 0) dropError.value = "Folders cannot be dropped; drop files instead.";
+    return;
+  }
+
+  uploading.value = true;
+  const uploaded: string[] = [];
+  const errors: string[] = [];
+  if (skippedDirs > 0) errors.push("Folders were skipped");
+  try {
+    for (const file of dropped) {
+      if (file.size > MAX_UPLOAD_BYTES) {
+        errors.push(`${file.name} exceeds ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MiB limit`);
+        continue;
+      }
+      try {
+        const data = await readFileAsBase64(file);
+        const { path } = await client.value.uploadFile(file.name, data);
+        uploaded.push(path);
+      } catch (err) {
+        errors.push(`${file.name}: ${message(err)}`);
+      }
+    }
+    if (uploaded.length) insertAtCursor(uploaded.join(" "));
+    if (errors.length) dropError.value = errors.join(" · ");
+  } finally {
+    uploading.value = false;
+  }
+}
 const historyIndex = ref(-1);
 let historyDraft = "";
 const promptHistory = computed(() =>
@@ -163,7 +276,28 @@ function withdraw(id: number) {
         </button>
       </div>
     </div>
-    <div class="composer">
+    <div v-if="uploading || dropError" class="drop-status" :class="{ err: !!dropError }">
+      <span>{{ uploading ? `Uploading to ${device?.id ?? "device"}…` : dropError }}</span>
+      <button
+        v-if="dropError && !uploading"
+        class="icon-button"
+        aria-label="Dismiss file drop error"
+        @click="dropError = ''"
+      >
+        <X :size="14" />
+      </button>
+    </div>
+    <div
+      class="composer"
+      :class="{ dragging }"
+      @dragenter="onDragEnter"
+      @dragover="onDragOver"
+      @dragleave="onDragLeave"
+      @drop="onDrop"
+    >
+      <div v-if="dragging" class="drop-overlay">
+        <Upload :size="16" />Drop files to upload to {{ device?.id ?? "device" }}
+      </div>
       <ul v-if="matches.length" class="slash-menu" role="listbox" aria-label="Slash commands">
         <li
           v-for="(c, i) in matches"
@@ -179,11 +313,12 @@ function withdraw(id: number) {
         </li>
       </ul>
       <textarea
+        ref="textarea"
         v-model="ui.composer"
         rows="2"
-        placeholder="Give your agent something to do, or type / for commands…"
+        placeholder="Give your agent something to do, drop files, or type / for commands…"
         aria-label="Message your agent"
-        @input="historyIndex = -1"
+        @input="(historyIndex = -1), (dropError = '')"
         @keydown="keydown"
       />
       <div class="composer-toolbar">

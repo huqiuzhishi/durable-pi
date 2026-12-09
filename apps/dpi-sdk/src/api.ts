@@ -77,6 +77,13 @@ export interface DeviceInfo {
   skills?: { name: string; description: string }[];
 }
 
+export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+
+export interface UploadResult {
+  path: string;
+  bytes: number;
+}
+
 export interface DirListing {
   path: string;
   parent?: string;

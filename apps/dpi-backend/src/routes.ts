@@ -1,7 +1,12 @@
 // REST v1. Every route requires the device token (see auth.ts). Session refs are a UUID or a
 // unique name; agent refs are a numeric id, `main`, or a unique name.
 import { Router, type Request, type Response, type NextFunction } from "express";
+import { randomBytes } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import type { Conversation, Harness } from "@earendil-works/pi-durable";
+import { MAX_UPLOAD_BYTES } from "../../dpi-sdk/src/api.js";
 import { DEVICE_DOC_KINDS, type SessionRow, type Store } from "./store.js";
 import { agentStream, deviceStream, sessionStream } from "./streams.js";
 import { idempotent } from "./idempotency.js";
@@ -22,6 +27,18 @@ const int = (value: unknown, name: string) => {
   if (!Number.isSafeInteger(n)) throw invalid(`${name} must be an integer`);
   return n;
 };
+
+/** Sanitize a dropped filename into a safe single-token basename with no path separators or whitespace. */
+function sanitizeUploadName(raw: string) {
+  const base = basename(raw.replaceAll("\\", "/")).trim();
+  const cleaned = base
+    .replace(/[^\w.-]+/g, "-")
+    .replace(/^\.+/, "")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 120);
+  return cleaned || "file";
+}
 
 export interface BotController {
   setBot(id: string, enabled: boolean): { id: "dm" | "pr" | "oncall" | "remote"; enabled: boolean };
@@ -77,6 +94,22 @@ export function v1(store: Store, bots?: BotController) {
       if (!bots) throw notFound("Slack bots are not enabled on this device");
       if (typeof req.body?.enabled !== "boolean") throw invalid("enabled must be a boolean");
       res.json(bots.setBot(param(req, "id"), req.body.enabled));
+    }),
+  );
+  r.post(
+    "/uploads",
+    route(async (req, res) => {
+      const { name, data } = req.body ?? {};
+      if (typeof name !== "string" || !name.trim() || typeof data !== "string")
+        throw invalid("Expected { name, data }");
+      const bytes = Buffer.from(data, "base64");
+      if (bytes.length > MAX_UPLOAD_BYTES)
+        throw invalid(`File exceeds ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MiB limit`);
+      const dir = join(tmpdir(), "dpi-dropped-files");
+      await mkdir(dir, { recursive: true });
+      const target = join(dir, `${randomBytes(4).toString("hex")}-${sanitizeUploadName(name)}`);
+      await writeFile(target, bytes, { mode: 0o600 });
+      res.status(201).json({ path: target, bytes: bytes.length });
     }),
   );
 

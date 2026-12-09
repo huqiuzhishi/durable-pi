@@ -63,6 +63,7 @@ const safe =
 
 const app = express();
 app.disable("x-powered-by");
+app.use("/api/devices/:id/v1/uploads", guard(allowedHosts), express.json({ limit: "12mb" }));
 app.use("/api", guard(allowedHosts), express.json({ limit: "256kb" }));
 
 app.get("/api/network", (_req, res) => res.json({ configFile, devices: monitor.network() }));

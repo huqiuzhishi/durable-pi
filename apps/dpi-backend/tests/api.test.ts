@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { JobRunsDoc } from "../../dpi-sdk/src/jobs.js";
 import { DpiClient } from "../../dpi-sdk/src/client.js";
@@ -171,6 +172,14 @@ test("REST v1: auth, sessions, agents, messages, waits, idempotency, errors", as
     const tree = await client.tree();
     await client.session(tree.sessions.find((s) => s.name === "Twin")!.id).archive();
     assert.equal((await client.sessions()).length, 2);
+
+    // File upload writes into the device temp folder and returns the saved path.
+    const uploaded = await client.uploadFile("../hello world.txt", Buffer.from("drop payload").toString("base64"));
+    assert.match(uploaded.path, /dpi-dropped-files\/[0-9a-f]{8}-hello-world\.txt$/);
+    assert.equal(uploaded.bytes, 12);
+    assert.equal(await readFile(uploaded.path, "utf8"), "drop payload");
+    await unlink(uploaded.path);
+    await assert.rejects(() => client.uploadFile("", ""), (e: DpiError) => e.code === "invalid");
 
     // Unknown routes and bad JSON use the error envelope.
     const nf = await fetch(`${server.base}/v1/nope`, { headers: { authorization: `Bearer ${token}` } });
