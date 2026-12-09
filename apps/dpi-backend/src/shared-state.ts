@@ -13,12 +13,14 @@ const Data = defineDoc<AppState>({
   kind: "app.shared-state",
   version: 1,
   scope: "session",
+  checkpointWhen: () => false,
   initial: () => ({}),
 });
 const Meta = defineDoc<{ initialized: boolean; revision: number }>({
   kind: "app.shared-state-meta",
   version: 1,
   scope: "session",
+  checkpointWhen: () => false,
   initial: () => ({ initialized: false, revision: 0 }),
 });
 const Receipts = defineDocFamily<{ applied: boolean; result: string }, null>({
@@ -26,6 +28,7 @@ const Receipts = defineDocFamily<{ applied: boolean; result: string }, null>({
   version: 1,
   scope: "session",
   family: true,
+  checkpointWhen: () => false,
   initial: () => ({ applied: false, result: "" }),
 });
 

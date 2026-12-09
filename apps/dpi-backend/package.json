@@ -12,10 +12,10 @@
     "migrate-playground": "tsx scripts/migrate-playground.ts"
   },
   "dependencies": {
-    "@earendil-works/chord": "1.0.3",
-    "@earendil-works/pi-ai": "1.0.3",
-    "@earendil-works/pi-coding-agent": "1.0.3",
-    "@earendil-works/pi-durable": "1.0.3",
+    "@earendil-works/chord": "1.4.0",
+    "@earendil-works/pi-ai": "1.4.0",
+    "@earendil-works/pi-coding-agent": "1.4.0",
+    "@earendil-works/pi-durable": "1.4.0",
     "express": "^5.1.0",
     "tsx": "^4.20.0",
     "undici": "8.10.2"
@@ -26,11 +26,11 @@
     "typescript": "5.9.3"
   },
   "overrides": {
-    "@earendil-works/pi-agent-core": "1.0.3",
-    "@earendil-works/pi-codemode": "1.0.3",
-    "@earendil-works/pi-mcp": "1.0.3",
-    "@earendil-works/pi-telemetry": "1.0.3",
-    "@earendil-works/pi-tui": "1.0.3"
+    "@earendil-works/pi-agent-core": "1.4.0",
+    "@earendil-works/pi-codemode": "1.4.0",
+    "@earendil-works/pi-mcp": "1.4.0",
+    "@earendil-works/pi-telemetry": "1.4.0",
+    "@earendil-works/pi-tui": "1.4.0"
   },
   "engines": {
     "node": ">=22.19.0"

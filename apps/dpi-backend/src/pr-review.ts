@@ -81,6 +81,7 @@ export const PrReview = defineDoc<{
   scope: "conversation",
   history: "latest",
   fork: "current",
+  checkpointWhen: () => false,
   initial: () => ({ url: "", checkout: null, reviewedSha: null, reviews: [] }),
 });
 
@@ -116,7 +117,7 @@ const numbered = (text: string, from = 1, to = from + 399) =>
     .slice(from - 1, Math.min(to, from + 799))
     .map((line, i) => `${from + i}\t${line}`)
     .join("\n");
-const textResult = (text: string) => ({ content: [{ type: "text" as const, text }] });
+const textResult = (text: string) => ({ output: [{ type: "text" as const, text }] });
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 400);
 
 export function prReviewExtension(

@@ -166,7 +166,7 @@ function durableTool(def: ToolDefinition, tool: ReturnType<typeof wrapRegistered
       if (cwd && typeof path === "string" && !path.startsWith("~") && !isAbsolute(path))
         args = { ...(args as object), path: resolve(cwd, path) };
       const result = await tool.execute(api.callId, args, context.abortSignal, () => {});
-      return { content: result.content };
+      return { output: result.content };
     },
   };
 }

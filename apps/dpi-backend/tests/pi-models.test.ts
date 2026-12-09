@@ -107,7 +107,7 @@ test("DPI_PROVIDER=pi: Pi's models, default model, skills, AGENTS.md and allowli
     const search = agent.tools.find((x) => x.name === "web_search")!;
     const api = { callId: "c1", agent: async () => agent } as unknown as ToolExecutionApi;
     const result = await search.execute({ path: "notes.pdf" }, api, ctx);
-    assert.deepEqual(result.content, [{ type: "text", text: `web_search path=${join(t.work, "project", "notes.pdf")}` }]);
+    assert.deepEqual(result.output, [{ type: "text", text: `web_search path=${join(t.work, "project", "notes.pdf")}` }]);
 
     // DPI_PI_EXTENSIONS: its tool_call handlers guard every tool call, with the agent's cwd, and cannot be turned off.
     assert.ok(ext.builtIn.includes("pi-policy"));

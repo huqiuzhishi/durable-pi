@@ -57,6 +57,7 @@ export const SlackThread = defineDoc<{
   scope: "conversation",
   history: "latest",
   fork: "current",
+  checkpointWhen: () => false,
   initial: () => ({ channel: "", channelName: "", threadTs: null, drafts: [] }),
 });
 
@@ -262,7 +263,7 @@ export function slackTools(slack: SlackApi, me: SlackMe) {
     }),
     replay: "safe",
     execute: async (a) => ({
-      content: [{ type: "text", text: unwrap(await slack.call(a.tool, a.args)).slice(0, 60_000) }],
+      output: [{ type: "text", text: unwrap(await slack.call(a.tool, a.args)).slice(0, 60_000) }],
     }),
   });
   // No replay policy: a crash mid-call returns an interrupted result instead of saving a second draft.
@@ -293,7 +294,7 @@ export function slackTools(slack: SlackApi, me: SlackMe) {
         });
       }, ctx);
       return {
-        content: [
+        output: [
           {
             type: "text",
             text: note
@@ -357,11 +358,11 @@ export function oncallExtension(gateway: (server: ProdServer) => SlackApi, me: S
           .filter((t) => allowed.includes(t.name))
           .map((t) => `## ${t.name}\n${t.description ?? ""}`)
           .join("\n\n");
-        return { content: [{ type: "text", text: text.slice(0, 60_000) || "No tools" }] };
+        return { output: [{ type: "text", text: text.slice(0, 60_000) || "No tools" }] };
       }
       if (!allowed.includes(a.tool))
         throw Error(`${a.server} ${a.tool} is not allowed. Read-only tools: ${allowed.join(", ")}`);
-      return { content: [{ type: "text", text: (await client.call(a.tool, a.args ?? {})).slice(0, 60_000) }] };
+      return { output: [{ type: "text", text: (await client.call(a.tool, a.args ?? {})).slice(0, 60_000) }] };
     },
   });
   return defineExtension({

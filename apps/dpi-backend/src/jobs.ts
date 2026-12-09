@@ -37,6 +37,7 @@ export const JobRuns = defineDoc<JobRunsDoc>({
   scope: "conversation",
   history: "latest",
   fork: "initial",
+  checkpointWhen: () => false,
   initial: () => ({ counts: {}, items: {} }),
 });
 
@@ -58,6 +59,19 @@ const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const tail = (s: string, lines = 8) => s.trim().split("\n").slice(-lines).join("\n");
 const q = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
+const delay = (runtime: { setTimer(callback: () => void, delayMs: number): () => void; signal: AbortSignal }, ms: number) =>
+  new Promise<void>((resolve, reject) => {
+    if (runtime.signal.aborted) return reject(runtime.signal.reason);
+    const onAbort = () => {
+      cancel();
+      reject(runtime.signal.reason);
+    };
+    const cancel = runtime.setTimer(() => {
+      runtime.signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, Math.max(0, ms));
+    runtime.signal.addEventListener("abort", onAbort, { once: true });
+  });
 
 // ------------------------------------------------------------------ definitions
 
@@ -380,18 +394,16 @@ export function createJobs(deps: JobsDeps) {
     phases: {
       // Reads the run's decision every 500 ms without writing; the button click is the only write.
       wait: async (task, runtime, ctx) => {
-        for (;;) {
-          const doc = await runtime.snapshot(JobRuns, task.conversationId, ctx);
-          const decision = doc?.items[String(task.input.runId)]?.approval;
-          if (decision && decision !== "pending") {
-            await runtime.commit(
-              () => ({ status: "terminal", outcome: { status: "completed", result: { approved: decision === "approved" } } }),
-              ctx,
-            );
-            return;
-          }
-          await runtime.sleep(runtime.now() + 500, ctx);
+        const doc = await runtime.snapshot(JobRuns, task.conversationId, ctx);
+        const decision = doc?.items[String(task.input.runId)]?.approval;
+        if (decision && decision !== "pending") {
+          await runtime.commit(
+            () => ({ status: "terminal", outcome: { status: "completed", result: { approved: decision === "approved" } } }),
+            ctx,
+          );
+          return;
         }
+        await runtime.sleepUntil(runtime.now() + 500, { phase: "wait" }, ctx);
       },
     },
     abort: async (_task, runtime, ctx) => {
@@ -475,7 +487,7 @@ export function createJobs(deps: JobsDeps) {
           return undefined;
         }
       },
-      sleepUntil: (at) => runtime.sleep(at, ctx),
+      sleepUntil: (at) => delay(runtime, at - runtime.now()),
       agent: async (prompt) => {
         let childId = 0;
         const stepId = `${spec.id}:${cp.iteration}:agent`;
@@ -560,7 +572,7 @@ export function createJobs(deps: JobsDeps) {
           runtime.signal.throwIfAborted();
           done = await Promise.race([
             settled,
-            runtime.sleep(runtime.now() + 600, ctx).then(
+            delay(runtime, 600).then(
               () => undefined,
               () => undefined,
             ),
@@ -667,7 +679,7 @@ export function createJobs(deps: JobsDeps) {
   async function runPhase(def: JobDef, index: number, task: Running, runtime: Run, ctx: Context) {
     const spec = def.phases[index];
     const cp = task.state.checkpoint;
-    if (index > 0 && cp.iteration === 0 && cp.approvalTask === undefined) await runtime.sleep(runtime.now() + PACE_MS, ctx);
+    if (index > 0 && cp.iteration === 0 && cp.approvalTask === undefined) await delay(runtime, PACE_MS);
     if (spec.kind === "approval") return approvalPhase(def, index, task, runtime, ctx);
 
     // Enter the phase. Steps recorded by this same iteration mean a crash interrupted it: replace them.

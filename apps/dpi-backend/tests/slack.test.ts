@@ -257,11 +257,11 @@ test("slack: on call, the agent drafts for humans and high-urgency alerts in the
   // prod_read offers and runs only the allowlisted read tools.
   const prodRead = oncallExt.tools!.find((x) => x.name === "prod_read")!;
   const run = (args: Record<string, unknown>) =>
-    (prodRead.execute as (a: unknown, api: unknown, c: unknown) => Promise<{ content: { text: string }[] }>)(args, {}, ctx);
-  assert.match((await run({ server: "logs" })).content[0].text, /^## search_logs/);
-  assert.doesNotMatch((await run({ server: "logs" })).content[0].text, /update_issue/);
+    (prodRead.execute as (a: unknown, api: unknown, c: unknown) => Promise<{ output: { text: string }[] }>)(args, {}, ctx);
+  assert.match((await run({ server: "logs" })).output[0].text, /^## search_logs/);
+  assert.doesNotMatch((await run({ server: "logs" })).output[0].text, /update_issue/);
   await assert.rejects(() => run({ server: "sentry", tool: "update_issue", args: {} }), /not allowed/);
-  assert.equal((await run({ server: "logs", tool: "search_logs", args: {} })).content[0].text, "rows");
+  assert.equal((await run({ server: "logs", tool: "search_logs", args: {} })).output[0].text, "rows");
   assert.deepEqual(gatewayCalls, ["search_logs"]);
 });
 
