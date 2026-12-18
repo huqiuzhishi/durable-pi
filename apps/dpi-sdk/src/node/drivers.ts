@@ -8,7 +8,7 @@ import type { DeviceKind } from "../api.js";
 import { DpiClient } from "../client.js";
 import { syncConfigToRegistry, type NetDevice, type NetworkConfig } from "./config.js";
 import { NetworkRegistry } from "./registry.js";
-import { exeDev, q, remote, rsync, run, shPath, sleep } from "./ops.js";
+import { exeDev, q, remote, rsync, run, shPath, sleep, SSH_OPTS } from "./ops.js";
 
 export interface DriverContext {
   config: NetworkConfig;
@@ -62,12 +62,15 @@ function localEnv(config: NetworkConfig): Record<string, string> {
 
 // ------------------------------------------------------------------ shared steps
 
+const findNode = (major: number) =>
+  `$(nvm which ${major} 2>/dev/null || ls -d "$HOME/.nvm/versions/node/v${major}."*/bin/node 2>/dev/null | sort -V | tail -n 1 || command -v node || true)`;
+
 // LOGIN_PATH: what a fresh bash login shell gets, so the service finds the user's tools (~/.local/bin, nix, ...).
 async function facts(device: NetDevice) {
   const out = (
     await exec(
       device,
-      `echo "HOME=$HOME"; echo "USER=$(id -un)"; echo "NODE=$(nvm which ${device.node} 2>/dev/null || command -v node || true)"
+      `echo "HOME=$HOME"; echo "USER=$(id -un)"; echo "NODE=${findNode(device.node)}"
 echo "LOGIN_PATH=$(env -i HOME="$HOME" USER="$(id -un)" LOGNAME="$(id -un)" bash -lc 'printf "\\n%s" "$PATH"' 2>/dev/null </dev/null | tail -n 1)"`,
     )
   ).stdout;
@@ -85,30 +88,46 @@ async function provision(device: NetDevice, ctx: DriverContext) {
       : "";
   const result = await exec(
     device,
-    `${apt}if [ ! -s "$NVM_DIR/nvm.sh" ]; then curl -fsSL ${NVM_INSTALL} | PROFILE=/dev/null bash >/dev/null; fi
-. "$NVM_DIR/nvm.sh"
-nvm install ${device.node} >/dev/null 2>&1
-echo "node: $(nvm which ${device.node})"`,
+    `${apt}NODE=${findNode(device.node)}
+if [ -z "$NODE" ] || ! "$NODE" -v 2>/dev/null | grep -q "^v${device.node}\\."; then
+  if [ ! -s "$NVM_DIR/nvm.sh" ]; then curl -fsSL ${NVM_INSTALL} | PROFILE=/dev/null bash >/dev/null; fi
+  . "$NVM_DIR/nvm.sh"
+  nvm install ${device.node} >/dev/null 2>&1
+  NODE=${findNode(device.node)}
+fi
+echo "node: $NODE"`,
     { timeoutMs: 900_000 },
   );
   ctx.log(result.stdout.trim());
 }
 
-/** rsync the code, installing rsync first on apt hosts that lack it (container root filesystems reset on restart). */
+/** rsync the code, installing rsync on apt hosts or falling back to tar-over-ssh on minimal images (e.g. Chainguard). */
 async function syncApps(device: NetDevice, ctx: DriverContext, extra: string[] = []) {
   const code = device.codeDir.replace(/^~\//, "");
   const sync = () => rsync(device, ["apps/dpi-backend", "apps/dpi-sdk"], `${code}/apps/`, ctx.config.root, extra);
   try {
-    return await sync();
+    return { ...(await sync()), tar: false };
   } catch (e) {
     const installed = await exec(
       device,
       `if ! command -v rsync >/dev/null && command -v apt-get >/dev/null; then sudo -n apt-get update -qq >/dev/null && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq rsync >/dev/null && echo installed; fi`,
       { timeoutMs: 300_000 },
     );
-    if (!installed.stdout.includes("installed")) throw e;
-    ctx.log(`sync ${device.id}: installed rsync`);
-    return sync();
+    if (installed.stdout.includes("installed")) {
+      ctx.log(`sync ${device.id}: installed rsync`);
+      return { ...(await sync()), tar: false };
+    }
+    if (!device.ssh) throw e;
+    ctx.log(`sync ${device.id}: rsync unavailable, falling back to tar over ssh`);
+    const out = await run(
+      "sh",
+      [
+        "-c",
+        `tar -cf - -C ${q(ctx.config.root)} --exclude=node_modules --exclude=.git --exclude=dist --exclude='*.sqlite*' apps/dpi-backend apps/dpi-sdk | ssh ${SSH_OPTS.map(q).join(" ")} ${q(device.ssh)} ${q(`mkdir -p "${shPath(device.codeDir)}" && tar -xf - -C "${shPath(device.codeDir)}"`)}`,
+      ],
+      { timeoutMs: 300_000 },
+    );
+    return { ...out, tar: true };
   }
 }
 
@@ -122,7 +141,9 @@ async function deploy(device: NetDevice, ctx: DriverContext) {
   ctx.log(`deploy ${device.id}: npm ci`);
   await exec(
     device,
-    `cd "${shPath(device.codeDir)}/apps/dpi-backend" && nvm exec ${device.node} npm ci --no-audit --no-fund --loglevel=error >/dev/null && echo installed`,
+    `NODE=${findNode(device.node)}
+export PATH="$(dirname "$NODE"):$PATH"
+cd "${shPath(device.codeDir)}/apps/dpi-backend" && npm ci --no-audit --no-fund --loglevel=error >/dev/null && echo installed`,
     { timeoutMs: 900_000 },
   );
 }
@@ -133,15 +154,19 @@ async function deploy(device: NetDevice, ctx: DriverContext) {
  */
 export async function syncCode(device: NetDevice, ctx: DriverContext) {
   const out = await syncApps(device, ctx, ["--itemize-changes"]);
-  const changed = out.stdout
-    .split("\n")
-    .filter((l) => /^([<>c]f|\*deleting)/.test(l))
-    .map((l) => l.slice(l.indexOf(" ")).trim());
-  const lockChanged = changed.some((p) => /^dpi-backend\/package(-lock)?\.json$/.test(p));
+  const changed = out.tar
+    ? ["(tar)"]
+    : out.stdout
+        .split("\n")
+        .filter((l) => /^([<>c]f|\*deleting)/.test(l))
+        .map((l) => l.slice(l.indexOf(" ")).trim());
+  const lockChanged = out.tar || changed.some((p) => /^dpi-backend\/package(-lock)?\.json$/.test(p));
   const installed = await exec(
     device,
-    `cd "${shPath(device.codeDir)}/apps/dpi-backend"
-if [ "${lockChanged ? 1 : 0}" = 1 ] || [ ! -d node_modules ]; then nvm exec ${device.node} npm ci --no-audit --no-fund --loglevel=error >/dev/null && echo installed; fi`,
+    `NODE=${findNode(device.node)}
+export PATH="$(dirname "$NODE"):$PATH"
+cd "${shPath(device.codeDir)}/apps/dpi-backend"
+if [ "${lockChanged ? 1 : 0}" = 1 ] || [ ! -d node_modules ]; then npm ci --no-audit --no-fund --loglevel=error >/dev/null && echo installed; fi`,
     { timeoutMs: 900_000 },
   );
   const ci = installed.stdout.includes("installed");
@@ -207,7 +232,7 @@ function fill(template: string, values: Record<string, string>) {
 /** Each start is its own setsid process group led by the loop script, so stop every one of them, not only the pid file's. */
 function nohupStop(device: NetDevice) {
   const home = shPath(device.homeDir);
-  return `loops() { ps -u "$(id -u)" -o pid=,args= | awk -v s="sh ${home}/dpi-backend.sh" '{p=$1; $1=""; sub(/^ +/, ""); if ($0 == s) print p}'; }
+  return `loops() { ps -o pid,args | awk -v s="sh ${home}/dpi-backend.sh" '$1 ~ /^[0-9]+$/ {p=$1; $1=""; sub(/^ +/, ""); if ($0 == s) print p}'; }
 for G in $(loops); do kill -TERM "-$G" 2>/dev/null || true; done
 for i in $(seq 40); do [ -z "$(loops)" ] && break; sleep 0.5; done
 for G in $(loops); do kill -KILL "-$G" 2>/dev/null || true; done

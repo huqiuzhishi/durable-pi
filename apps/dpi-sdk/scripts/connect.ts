@@ -136,7 +136,15 @@ async function bringUp(device: NetDevice) {
 
 async function startLocal(local: NetDevice) {
   const port = Number(new URL(local.url).port);
-  if (await listening(port)) return log(`backend ${local.id}: reusing ${local.url}`);
+  if (local.service) {
+    if (!registry.get(local.id)?.token) await drivers.local.up!(local, ctx);
+    await drivers.local.restart!(local, ctx);
+    return void (await waitOnline(local, ctx));
+  }
+  if (await listening(port)) {
+    log(`backend ${local.id}: restarting ${local.url}`);
+    await run("sh", [join(config.root, "just/free-port.sh"), String(port)], { echo: true });
+  }
   if (!registry.get(local.id)?.token) await drivers.local.up!(local, ctx);
   start("backend", "npm", ["start", "--silent"], { cwd: join(config.root, "apps/dpi-backend") });
   await waitOnline(local, ctx);
