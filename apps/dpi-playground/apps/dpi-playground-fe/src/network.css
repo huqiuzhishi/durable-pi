@@ -1746,3 +1746,256 @@ body {
 .conversation-choice {
   padding: 8px 10px;
 }
+
+/* ---------------------------------------------------------------- Infinitary aesthetic */
+:root[data-theme="infinitary"] .shell,
+:root[data-theme="infinitary"] .chat-panel {
+  background: var(--bg);
+}
+:root[data-theme="infinitary"] .chat-panel {
+  background:
+    radial-gradient(760px 260px at 50% 100%, rgba(125, 205, 232, 0.085), transparent 72%),
+    var(--bg);
+}
+:root[data-theme="infinitary"] .topbar {
+  background: var(--bg);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.09);
+}
+:root[data-theme="infinitary"] .network-summary {
+  background: #223035;
+  border: 1px solid #354b52;
+  border-radius: 999px;
+  padding: 3px 11px;
+  color: #cfe4ec;
+}
+:root[data-theme="infinitary"] .network-sidebar {
+  background: linear-gradient(180deg, #171d23 0%, #161b22 100%);
+  border-right: 1px solid rgba(148, 163, 184, 0.08);
+}
+:root[data-theme="infinitary"] .inspector {
+  background: #161b1e;
+  border-right: 1px solid rgba(148, 163, 184, 0.08);
+}
+:root[data-theme="infinitary"] .inspector .panel-rail,
+:root[data-theme="infinitary"] .network-sidebar .panel-rail {
+  background: transparent;
+}
+:root[data-theme="infinitary"] .tree-head,
+:root[data-theme="infinitary"] .eyebrow,
+:root[data-theme="infinitary"] .section-label {
+  font-size: 10.5px;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: #6b788c;
+}
+:root[data-theme="infinitary"] .tree-row {
+  border-radius: 7px;
+}
+:root[data-theme="infinitary"] .tree-row.sel {
+  background: #1c2436;
+  color: #f1f5f9;
+}
+:root[data-theme="infinitary"] .tree-row.sel::before {
+  background: var(--accent);
+  box-shadow: 0 0 8px rgba(149, 218, 251, 0.5);
+}
+:root[data-theme="infinitary"] .tree-row .bot-toggle {
+  border-color: #2c354c;
+  color: #718096;
+}
+:root[data-theme="infinitary"] .tree-row .bot-toggle.on {
+  border-color: rgba(149, 218, 251, 0.4);
+  background: rgba(149, 218, 251, 0.1);
+  color: var(--accent);
+}
+:root[data-theme="infinitary"] .chat-header {
+  background: transparent;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+}
+:root[data-theme="infinitary"] .crumb {
+  border-radius: 999px;
+  padding: 4px 10px;
+}
+:root[data-theme="infinitary"] .crumb.current {
+  background: #223035;
+  border: 1px solid #354b52;
+  color: #e6f3f8;
+}
+:root[data-theme="infinitary"] .crumb.current .crumb-kind {
+  background: rgba(149, 218, 251, 0.14);
+  color: var(--accent);
+}
+:root[data-theme="infinitary"] .primary {
+  border-radius: 999px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  box-shadow: 0 0 0 1px rgba(149, 218, 251, 0.25), 0 4px 16px rgba(149, 218, 251, 0.14);
+}
+:root[data-theme="infinitary"] .primary:hover:not(:disabled) {
+  box-shadow: 0 0 0 1px rgba(149, 218, 251, 0.4), 0 6px 22px rgba(149, 218, 251, 0.25);
+}
+:root[data-theme="infinitary"] .secondary {
+  border-radius: 999px;
+  background: rgba(16, 20, 35, 0.72);
+  border: 1px solid #2b344e;
+  color: #cbd5e1;
+}
+:root[data-theme="infinitary"] .secondary:hover:not(:disabled) {
+  background: #1b2238;
+  border-color: #3d4b70;
+}
+
+/* Centered midnight-navy cards floating on obsidian slate canvas */
+:root[data-theme="infinitary"] .chat-scroll {
+  padding: 24px clamp(18px, 4vw, 56px) 18px;
+}
+:root[data-theme="infinitary"] .chat-scroll > .entry,
+:root[data-theme="infinitary"] .chat-scroll > .retry-note,
+:root[data-theme="infinitary"] .chat-scroll > .message-error {
+  max-width: 820px;
+  margin-left: auto;
+  margin-right: auto;
+}
+:root[data-theme="infinitary"] .entry.pi-assistant,
+:root[data-theme="infinitary"] .entry.live-generation {
+  background: #101423;
+  border: 1px solid #28314b;
+  border-radius: 15px;
+  padding: 18px 22px;
+  box-shadow:
+    0 20px 54px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(149, 218, 251, 0.05);
+}
+:root[data-theme="infinitary"] .entry.pi-assistant > .message-label,
+:root[data-theme="infinitary"] .entry.live-generation > .message-label {
+  padding-bottom: 10px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid rgba(44, 52, 78, 0.65);
+  color: #93a3bd;
+}
+:root[data-theme="infinitary"] .entry.pi-user .user-message {
+  background: #212534;
+  border: 1px solid #2e354d;
+  border-radius: 11px;
+  padding: 11px 15px;
+  color: #e2e8f0;
+}
+:root[data-theme="infinitary"] .tool-call,
+:root[data-theme="infinitary"] .tool-result,
+:root[data-theme="infinitary"] .live-tool {
+  background: #131829;
+  border: 1px solid #262f49;
+  border-radius: 9px;
+  transition: border-color 0.14s, background 0.14s;
+}
+:root[data-theme="infinitary"] .tool-call:hover,
+:root[data-theme="infinitary"] .tool-result:hover {
+  border-color: #364366;
+  background: #161c30;
+}
+:root[data-theme="infinitary"] .thinking {
+  background: #131829;
+  border: 1px solid #262f49;
+  border-radius: 9px;
+  padding: 7px 11px;
+}
+:root[data-theme="infinitary"] .turn-file-chip {
+  background: #131829;
+  border-color: #28314b;
+  border-radius: 8px;
+}
+:root[data-theme="infinitary"] .markdown pre {
+  background: #0b0f1b;
+  border-color: #232b42;
+  border-radius: 9px;
+}
+:root[data-theme="infinitary"] .markdown code {
+  background: #192036;
+  border-color: #28324e;
+}
+
+/* Inspector cards & meters aligned to midnight navy + cyan */
+:root[data-theme="infinitary"] .model-button,
+:root[data-theme="infinitary"] .metrics div,
+:root[data-theme="infinitary"] .ext-card,
+:root[data-theme="infinitary"] .job-def,
+:root[data-theme="infinitary"] .task-row {
+  background: #101423;
+  border-color: #252e46;
+  border-radius: 10px;
+}
+:root[data-theme="infinitary"] .inspector > .inspector-tabs {
+  border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+}
+:root[data-theme="infinitary"] .inspector > .inspector-tabs button.active {
+  background: #1b2436;
+  color: var(--accent);
+}
+:root[data-theme="infinitary"] .appearance-popover,
+:root[data-theme="infinitary"] .changed-files-popover,
+:root[data-theme="infinitary"] .conversation-picker,
+:root[data-theme="infinitary"] .modal {
+  background: #101423;
+  border-color: #2d3754;
+  border-radius: 14px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.56);
+}
+
+/* Floating glowing pill composer */
+:root[data-theme="infinitary"] .composer-region {
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 10px clamp(16px, 3vw, 40px) 18px;
+  background: transparent;
+}
+:root[data-theme="infinitary"] .composer {
+  background: linear-gradient(180deg, #192223 0%, #151c1d 100%);
+  border: 1px solid rgba(149, 218, 251, 0.25);
+  border-radius: 22px;
+  box-shadow:
+    0 0 0 1px rgba(149, 218, 251, 0.08),
+    0 0 38px -6px rgba(130, 205, 228, 0.22),
+    0 16px 40px rgba(0, 0, 0, 0.48);
+  transition: border-color 0.18s, box-shadow 0.18s;
+}
+:root[data-theme="infinitary"] .composer:focus-within {
+  border-color: rgba(149, 218, 251, 0.55);
+  box-shadow:
+    0 0 0 1px rgba(149, 218, 251, 0.18),
+    0 0 46px -4px rgba(149, 218, 251, 0.34),
+    0 18px 44px rgba(0, 0, 0, 0.52);
+}
+:root[data-theme="infinitary"] .composer textarea {
+  padding: 13px 18px 6px;
+  color: #e2e8f0;
+}
+:root[data-theme="infinitary"] .composer textarea::placeholder {
+  color: #6b7a82;
+}
+:root[data-theme="infinitary"] .composer-toolbar {
+  padding: 5px 10px 9px 14px;
+}
+:root[data-theme="infinitary"] .composer-left .queue-mode select {
+  background: #1d2729;
+  border-color: #2f3f44;
+  border-radius: 999px;
+  color: #b8cad2;
+}
+:root[data-theme="infinitary"] .composer .send {
+  border-radius: 999px;
+  width: 30px;
+  height: 30px;
+}
+:root[data-theme="infinitary"] .composer .send:disabled {
+  background: #202a2e;
+  border-color: #2e3b40;
+  color: #5b6d75;
+}
+:root[data-theme="infinitary"] .composer .interrupt {
+  border-radius: 999px;
+}
+:root[data-theme="infinitary"] .drop-overlay {
+  border-radius: 22px;
+  background: rgba(16, 20, 35, 0.88);
+}

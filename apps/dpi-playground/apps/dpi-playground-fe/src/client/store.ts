@@ -22,6 +22,7 @@ export const treeWidth = ref(300);
 /** Which side panels are expanded (persisted). Collapsed panels shrink to an icon rail. */
 export const layout = reactive({ tree: true, inspector: true });
 export const THEMES = [
+  { id: "infinitary", label: "Infinitary" },
   { id: "ultimate-light", label: "Ultimate Light" },
   { id: "ultimate-dark", label: "Ultimate Dark" },
   { id: "cursor-dark", label: "Cursor Dark" },
@@ -43,7 +44,7 @@ export const THEMES = [
 export type ThemeId = (typeof THEMES)[number]["id"];
 const isTheme = (v: unknown): v is ThemeId => THEMES.some((t) => t.id === v);
 const savedTheme = typeof localStorage !== "undefined" ? localStorage.getItem("dpi.theme") : null;
-export const theme = ref<ThemeId>(isTheme(savedTheme) ? savedTheme : "ultimate-light");
+export const theme = ref<ThemeId>(isTheme(savedTheme) ? savedTheme : "infinitary");
 export const UI_FONTS = [
   { id: "inter", label: "Inter", css: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' },
   { id: "system", label: "System", css: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' },

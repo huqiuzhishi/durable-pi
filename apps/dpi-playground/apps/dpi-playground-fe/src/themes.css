@@ -1,6 +1,51 @@
 /* Color themes for the Durable Pi hub. Each theme sets the same semantic token palette;
    components and stylesheets reference only these variables. */
 
+:root[data-theme="infinitary"] {
+  color-scheme: dark;
+  --bg-inset: #0b0f1b;
+  --bg: #181d1e;
+  --bg-panel: #151a1d;
+  --surface: #101423;
+  --surface-2: #1b2135;
+  --surface-3: #242c44;
+  --hover: #95dafb0f;
+  --backdrop: #070a10c2;
+  --line: #232a32;
+  --border: #2c344e;
+  --border-strong: #3e4a6d;
+  --text: #e2e8f0;
+  --secondary: #8b97ab;
+  --muted: var(--secondary);
+  --faint: var(--secondary);
+  --dim: #5e6a7e;
+  --accent: #95dafb;
+  --accent-soft: #95dafb1c;
+  --accent-border: #95dafb4d;
+  --accent-ink: #0b141e;
+  --primary-bg: #95dafb;
+  --primary-hover: #b3e5fc;
+  --primary-border: #95dafb;
+  --primary-ink: #0b141e;
+  --ok: #7fd8b0;
+  --ok-soft: #7fd8b01a;
+  --ok-border: #386958;
+  --warn: #f0c97a;
+  --warn-soft: #f0c97a1a;
+  --warn-border: #735f39;
+  --danger: #f27c88;
+  --danger-soft: #f27c881c;
+  --danger-border: #7d3e47;
+  --shadow: #0000007a;
+  --tk-fn: #f0d08a;
+  --tk-prop: #95dafb;
+  --tk-type: #9db4ff;
+  --tk-str: #8fd9a8;
+  --tk-num: #c7a8ff;
+  --tk-comment: #62708a;
+  --tk-punct: #94a3b8;
+}
+
 :root,
 :root[data-theme="ultimate-light"] {
   color-scheme: light;
