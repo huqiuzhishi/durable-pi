@@ -29,11 +29,13 @@ const ctx: DriverContext = { config, registry, args: [], log };
 const hubPort = Number(process.env.DPI_HUB_PORT ?? 4781);
 
 const started: ChildProcess[] = [];
+const timers: ReturnType<typeof setInterval>[] = [];
 let stopping = false;
 
 function stop(code = 0) {
   if (stopping) return;
   stopping = true;
+  for (const t of timers) clearInterval(t);
   const alive = started.filter((p) => p.exitCode === null);
   for (const p of alive) {
     try {
@@ -134,6 +136,35 @@ async function bringUp(device: NetDevice) {
   await waitOnline(device, ctx);
 }
 
+/** Keep remote SSH backends alive after pod/VM restarts (nohup pods & ephemeral-root systemd VMs). */
+function watchRemote(devices: NetDevice[]) {
+  const watched = devices.filter((d) => d.kind !== "url" && d.ssh && d.service);
+  if (!watched.length) return;
+  const busy = new Set<string>();
+  const check = async (device: NetDevice) => {
+    if (stopping || busy.has(device.id)) return;
+    if (await online(device)) return;
+    const url = new URL(device.url);
+    if ((url.hostname === "127.0.0.1" || url.hostname === "localhost") && !(await listening(Number(url.port)))) return;
+    busy.add(device.id);
+    try {
+      // Brief recheck in case the tunnel just reconnected or the backend is mid-boot.
+      await sleep(1500);
+      if (stopping || (await online(device))) return;
+      log(`watchdog ${device.id}: backend offline behind live tunnel; restarting`);
+      const driver = drivers[device.kind];
+      if (await serviceInstalled(device)) await driver.restart!(device, ctx);
+      else if (driver.service) await driver.service(device, ctx);
+      await waitOnline(device, ctx, 30_000);
+    } catch (e) {
+      log(`watchdog ${device.id}: ${e instanceof Error ? e.message : e}`);
+    } finally {
+      busy.delete(device.id);
+    }
+  };
+  timers.push(setInterval(() => void Promise.all(watched.map(check)), 30_000));
+}
+
 async function startLocal(local: NetDevice) {
   const port = Number(new URL(local.url).port);
   if (local.service) {
@@ -191,6 +222,7 @@ async function main() {
   const local = devices.find((d) => d.kind === "local");
   if (local) await startLocal(local);
   await startHub();
+  watchRemote(remote);
   await run("open", [`http://localhost:${hubPort}`], { allowFail: true });
   log(`ready: http://localhost:${hubPort}${started.length ? "  (Ctrl-C stops the tunnel, backend and hub started here)" : ""}`);
 }
