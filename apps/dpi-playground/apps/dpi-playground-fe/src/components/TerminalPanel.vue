@@ -25,11 +25,13 @@ function termTheme() {
   };
 }
 
+const NERD_FALLBACK =
+  '"DPI Nerd Font", "JetBrainsMono Nerd Font Mono", "JetBrainsMono Nerd Font", "IBM Plex Mono", monospace';
+
 const terminalFont = () => {
   const selected = UI_FONTS.find((font) => font.id === uiFont.value)!;
-  return "mono" in selected
-    ? selected.css
-    : '"JetBrainsMono Nerd Font Mono", "JetBrainsMono Nerd Font", "IBM Plex Mono", monospace';
+  if (!("mono" in selected)) return NERD_FALLBACK;
+  return selected.id === "ibm-plex-mono" ? `${selected.css.replace(/,\s*monospace$/, "")}, ${NERD_FALLBACK}` : `${selected.css.replace(/,\s*monospace$/, "")}, "DPI Nerd Font", monospace`;
 };
 
 watch([theme, uiFont, uiScale], () => {
@@ -70,6 +72,12 @@ onMounted(() => {
   );
   term.open(host.value!);
   fit.fit();
+  // Re-measure xterm cell widths once the hub-served Nerd Font finishes loading.
+  void document.fonts?.load('12px "DPI Nerd Font"').then(() => {
+    if (!term) return;
+    term.options.fontFamily = terminalFont();
+    fit?.fit();
+  });
   const q = new URLSearchParams({
     device: props.deviceId,
     session: props.sessionId,

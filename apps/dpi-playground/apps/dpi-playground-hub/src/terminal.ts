@@ -26,7 +26,7 @@ try {
 /** The shell command that attaches to (or creates) the session's tmux session, preferring zsh. */
 export function tmuxScript(sessionId: string, cwd: string) {
   const name = `dpi-${sessionId.replace(/[^A-Za-z0-9_-]/g, "_")}`;
-  return `Z=$(command -v zsh || echo "$SHELL"); exec tmux new-session -A -s ${name} -c ${q(cwd)} "$Z -l"`;
+  return `Z=$(command -v zsh || echo "$SHELL"); exec tmux -u new-session -A -s ${name} -c ${q(cwd)} "$Z -l"`;
 }
 
 /** What to run for a device, or why it has no terminal. */

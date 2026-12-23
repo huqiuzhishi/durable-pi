@@ -2,10 +2,11 @@
 // a REST proxy that injects device tokens, one multiplexed SSE stream per browser tab, and the
 // Vue client. It runs no agents; every agent lives in some device's dpi-backend.
 import express from "express";
+import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
-import { resolve } from "node:path";
-import { hostname, networkInterfaces } from "node:os";
+import { join, resolve } from "node:path";
+import { homedir, hostname, networkInterfaces } from "node:os";
 import { NetworkRegistry } from "../../../../dpi-sdk/src/node/registry.js";
 import { DeviceMonitor } from "./monitor.js";
 import { StreamMux } from "./mux.js";
@@ -94,6 +95,28 @@ app.put(
 );
 app.all("/api/devices/:id/v1/{*rest}", proxy(registry, monitor));
 app.use("/api", (_req, res) => res.status(404).json(err("not_found", "API route not found")));
+
+// Serve local JetBrainsMono Nerd Font Mono as same-origin webfonts so browsers with local-font
+// fingerprinting shields (e.g. Brave) still render Nerd Font glyphs inside the xterm.js terminal.
+const NERD_FONT_FILES = new Set([
+  "JetBrainsMonoNerdFontMono-Regular.ttf",
+  "JetBrainsMonoNerdFontMono-Bold.ttf",
+  "JetBrainsMonoNerdFontMono-Italic.ttf",
+  "JetBrainsMonoNerdFontMono-BoldItalic.ttf",
+]);
+const FONT_DIRS = [
+  join(homedir(), "Library/Fonts"),
+  "/Library/Fonts",
+  join(homedir(), ".local/share/fonts"),
+];
+app.get("/fonts/:file", (req, res) => {
+  const file = String(req.params.file);
+  if (!NERD_FONT_FILES.has(file)) return void res.status(404).end();
+  const found = FONT_DIRS.map((d) => join(d, file)).find((p) => existsSync(p));
+  if (!found) return void res.status(404).end();
+  res.setHeader("cache-control", "public, max-age=86400");
+  res.type("font/ttf").sendFile(found);
+});
 
 const server = createServer(app);
 const terminal = terminalUpgrade(allowedHosts, host === "127.0.0.1" || host === "localhost", () =>

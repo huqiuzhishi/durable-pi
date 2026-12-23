@@ -8,7 +8,7 @@ const device = (d: Partial<NetDevice>) => ({ id: "d", kind: "local", ...d }) as 
 
 test("terminal: tmux per session in its folder, local shell or ssh -t, none for url devices", () => {
   const script = tmuxScript("s/1", "/tmp/it's here");
-  assert.match(script, /tmux new-session -A -s dpi-s_1 -c '\/tmp\/it'\\''s here' "\$Z -l"$/);
+  assert.match(script, /tmux -u new-session -A -s dpi-s_1 -c '\/tmp\/it'\\''s here' "\$Z -l"$/);
   // The quoted folder survives a real shell parse.
   assert.equal(execFileSync("sh", ["-c", `set -- ${script.split(" -c ")[1].split(' "$Z')[0]}; printf %s "$1"`]).toString(), "/tmp/it's here");
 
