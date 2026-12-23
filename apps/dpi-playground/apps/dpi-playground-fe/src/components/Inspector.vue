@@ -275,20 +275,14 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
             <ContextBar />
             <section class="stats-section" aria-labelledby="stats-title">
               <div class="section-label"><span id="stats-title">STATS</span></div>
-              <div class="metrics">
-                <div :title="`${usage.tokens.toLocaleString('en-US')} total tokens`">
-                  <span>{{ number(usage.tokens) }}</span
-                  ><small>total tokens</small>
-                </div>
-                <div>
-                  <span>${{ usage.cost.toFixed(4) }}</span
-                  ><small>agent cost</small>
-                </div>
-                <div>
-                  <span>{{ detail?.tools.length ?? 0 }}</span
-                  ><small>tools</small>
-                </div>
-              </div>
+              <p class="stat-strip">
+                <span :title="`${usage.tokens.toLocaleString('en-US')} total tokens`"
+                  ><strong>{{ number(usage.tokens) }}</strong> tokens</span
+                ><span><strong>${{ usage.cost.toFixed(4) }}</strong> cost</span
+                ><span><strong>{{ detail?.tools.length ?? 0 }}</strong> tools</span>
+              </p>
+              <details class="usage-details">
+                <summary>Breakdown</summary>
               <table class="usage-breakdown" aria-label="Agent token and cost breakdown">
                 <thead>
                   <tr>
@@ -305,6 +299,7 @@ const offeredTools = computed(() => detail.value?.tools.filter((t) => t.offered)
                   </tr>
                 </tbody>
               </table>
+              </details>
             </section>
           </section>
         </template>

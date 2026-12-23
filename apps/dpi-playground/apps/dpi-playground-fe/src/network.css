@@ -416,13 +416,6 @@
   background: var(--accent-soft);
   color: var(--accent);
 }
-.crumb-kind {
-  font-size: 11px;
-  line-height: 1;
-  letter-spacing: 1.2px;
-  text-transform: uppercase;
-  color: var(--muted);
-}
 .crumb-main {
   display: inline-flex;
   align-items: center;
@@ -648,8 +641,7 @@
     z-index: 39;
     background: var(--backdrop);
   }
-  .network-summary,
-  .new-agent-button {
+  .network-summary {
     display: none !important;
   }
   .shell {
@@ -666,9 +658,6 @@
   }
   .top-actions .inspector-toggle {
     display: inline-flex;
-  }
-  .crumb-kind {
-    display: none;
   }
 }
 .net-workspace .lineage-picker {
@@ -1047,19 +1036,6 @@ body {
 .field-label {
   font-size: 12px;
 }
-.metrics {
-  gap: 8px;
-}
-.metrics div {
-  padding: 8px 10px;
-  border-radius: 6px;
-}
-.metrics strong {
-  font-size: 14px;
-}
-.metrics small {
-  font-size: 11px;
-}
 .model-button {
   min-height: 52px;
   padding: 8px 10px;
@@ -1174,18 +1150,6 @@ body {
   padding: 4px 8px;
   border-radius: 6px;
   max-width: 240px;
-}
-.crumb-kind {
-  font-size: 9.5px;
-  letter-spacing: 0.6px;
-  padding: 2px 4px;
-  border-radius: 3px;
-  background: var(--surface-2);
-  color: var(--secondary);
-}
-.crumb.current .crumb-kind {
-  background: var(--accent-soft);
-  color: var(--accent);
 }
 .crumb-main {
   font-size: 13px;
@@ -1775,6 +1739,50 @@ body {
   padding: 8px 10px;
 }
 
+/* ---------------------------------------------------------------- inspector stats, stream dot, numerals */
+.stat-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 6px 0 4px;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.stat-strip strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.usage-details > summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  color: var(--secondary);
+  padding: 4px 0;
+}
+.usage-details[open] > summary {
+  margin-bottom: 4px;
+}
+.network-summary .live-dot {
+  margin-right: 2px;
+}
+.network-summary .live-dot.stale {
+  background: var(--dim);
+  box-shadow: none;
+}
+.stat-strip,
+.context-numbers,
+.changed-files-badge,
+.tree-row .meta,
+.tree-row .bg-count,
+.network-summary {
+  font-variant-numeric: tabular-nums;
+}
+:is(h1, h2, h3) {
+  text-wrap: balance;
+}
+.markdown :is(p, li) {
+  text-wrap: pretty;
+}
+
 /* ---------------------------------------------------------------- Infinitary aesthetic */
 :root[data-theme="infinitary"] .shell,
 :root[data-theme="infinitary"] .chat-panel {
@@ -1814,7 +1822,7 @@ body {
   font-size: 10.5px;
   letter-spacing: 0.11em;
   text-transform: uppercase;
-  color: #6b788c;
+  color: #8491a6;
 }
 :root[data-theme="infinitary"] .tree-row {
   border-radius: 7px;
@@ -1822,10 +1830,10 @@ body {
 :root[data-theme="infinitary"] .tree-row.sel {
   background: #1c2436;
   color: #f1f5f9;
+  box-shadow: inset 0 0 0 1px rgba(149, 218, 251, 0.35);
 }
 :root[data-theme="infinitary"] .tree-row.sel::before {
-  background: var(--accent);
-  box-shadow: 0 0 8px rgba(149, 218, 251, 0.5);
+  display: none;
 }
 :root[data-theme="infinitary"] .tree-row .bot-toggle {
   border-color: #2c354c;
@@ -1849,18 +1857,14 @@ body {
   border: 1px solid #354b52;
   color: #e6f3f8;
 }
-:root[data-theme="infinitary"] .crumb.current .crumb-kind {
-  background: rgba(149, 218, 251, 0.14);
-  color: var(--accent);
-}
 :root[data-theme="infinitary"] .primary {
   border-radius: 999px;
   font-weight: 600;
   letter-spacing: -0.01em;
-  box-shadow: 0 0 0 1px rgba(149, 218, 251, 0.25), 0 4px 16px rgba(149, 218, 251, 0.14);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 :root[data-theme="infinitary"] .primary:hover:not(:disabled) {
-  box-shadow: 0 0 0 1px rgba(149, 218, 251, 0.4), 0 6px 22px rgba(149, 218, 251, 0.25);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
 }
 :root[data-theme="infinitary"] .secondary {
   border-radius: 999px;
@@ -1896,10 +1900,11 @@ body {
 }
 :root[data-theme="infinitary"] .entry.pi-assistant > .message-label,
 :root[data-theme="infinitary"] .entry.live-generation > .message-label {
-  padding-bottom: 10px;
-  margin-bottom: 14px;
-  border-bottom: 1px solid rgba(44, 52, 78, 0.65);
-  color: #93a3bd;
+  margin-bottom: 10px;
+  color: var(--dim);
+}
+:root[data-theme="infinitary"] .entry .markdown :is(p, li) {
+  max-width: 72ch;
 }
 :root[data-theme="infinitary"] .entry.pi-user .user-message {
   background: #212534;
@@ -1908,27 +1913,27 @@ body {
   padding: 11px 15px;
   color: #e2e8f0;
 }
-:root[data-theme="infinitary"] .tool-call,
-:root[data-theme="infinitary"] .tool-result,
-:root[data-theme="infinitary"] .live-tool {
-  background: #131829;
-  border: 1px solid #262f49;
-  border-radius: 9px;
-  transition: border-color 0.14s, background 0.14s;
+/* Tool calls, thinking and file chips sit flat in the card, split by hairlines. */
+:root[data-theme="infinitary"] .entry .tool-call,
+:root[data-theme="infinitary"] .entry .tool-result,
+:root[data-theme="infinitary"] .entry .live-tool,
+:root[data-theme="infinitary"] .entry .thinking {
+  margin: 0;
+  background: none;
+  border: 0;
+  border-top: 1px solid rgba(44, 52, 78, 0.7);
+  border-radius: 0;
+  transition: background 0.14s;
 }
-:root[data-theme="infinitary"] .tool-call:hover,
-:root[data-theme="infinitary"] .tool-result:hover {
-  border-color: #364366;
-  background: #161c30;
+:root[data-theme="infinitary"] .entry .thinking {
+  padding: 7px 0;
 }
-:root[data-theme="infinitary"] .thinking {
-  background: #131829;
-  border: 1px solid #262f49;
-  border-radius: 9px;
-  padding: 7px 11px;
+:root[data-theme="infinitary"] .entry .tool-call:hover,
+:root[data-theme="infinitary"] .entry .tool-result:hover {
+  background: rgba(149, 218, 251, 0.04);
 }
 :root[data-theme="infinitary"] .turn-file-chip {
-  background: #131829;
+  background: none;
   border-color: #28314b;
   border-radius: 8px;
 }
@@ -1944,7 +1949,6 @@ body {
 
 /* Inspector cards & meters aligned to midnight navy + cyan */
 :root[data-theme="infinitary"] .model-button,
-:root[data-theme="infinitary"] .metrics div,
 :root[data-theme="infinitary"] .ext-card,
 :root[data-theme="infinitary"] .job-def,
 :root[data-theme="infinitary"] .task-row {
@@ -1999,7 +2003,17 @@ body {
   color: #e2e8f0;
 }
 :root[data-theme="infinitary"] .composer textarea::placeholder {
-  color: #6b7a82;
+  color: #8491a6;
+}
+:root[data-theme="infinitary"] ::selection {
+  background: rgba(149, 218, 251, 0.28);
+  color: #f1f5f9;
+}
+:root[data-theme="infinitary"] :is(input, textarea) {
+  caret-color: var(--accent);
+}
+:root[data-theme="infinitary"] a {
+  text-underline-offset: 3px;
 }
 :root[data-theme="infinitary"] .composer-toolbar {
   padding: 5px 10px 9px 14px;

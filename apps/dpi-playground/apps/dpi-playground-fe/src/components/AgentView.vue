@@ -148,7 +148,6 @@ const choices = computed(() =>
 );
 const current = computed(() => activeLineage.value.at(-1));
 
-const kindLabel = (a: AgentSummary) => (a.kind === "root" ? "agent" : a.kind);
 
 /** Device crumb: show it in the network tree. Workspace crumb: open its root agent. */
 function revealDevice() {
@@ -266,7 +265,6 @@ watch(
             aria-label="Conversation lineage"
           >
             <button class="crumb" :title="`${device?.name} · ${device?.url}`" @click="revealDevice">
-              <span class="crumb-kind">device</span>
               <span class="crumb-main"
                 ><DeviceIcon :device="device" :size="18" /><span class="device-chip">{{
                   device?.id
@@ -275,7 +273,6 @@ watch(
             </button>
             <ChevronRight class="crumb-sep" :size="18" aria-hidden="true" />
             <button class="crumb" :title="sessionSummary?.cwd" @click="openWorkspace">
-              <span class="crumb-kind">workspace</span>
               <span class="crumb-main"
                 ><FolderOpen :size="18" aria-hidden="true" /><span class="crumb-name">{{
                   sessionSummary?.name
@@ -291,7 +288,6 @@ watch(
                 :title="source(c)"
                 @click="choose(c.id)"
               >
-                <span class="crumb-kind">{{ kindLabel(c) }}</span>
                 <span class="crumb-main"
                   ><GitFork
                     v-if="c.kind === 'fork'"
@@ -516,7 +512,6 @@ watch(
       <template v-else>
         <div v-if="!items.length" class="chat-empty">
           <div class="agent-orb"><img src="/icons/durable-pi.svg" alt="Durable Pi" /><i /></div>
-          <span class="eyebrow">YOUR DURABLE AGENT IS READY</span>
           <h2>A conversation with continuity.</h2>
           <p>Messages, tools and state live on {{ device?.id }}, beyond this window.</p>
           <div class="starter-grid">

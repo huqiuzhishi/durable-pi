@@ -4,7 +4,6 @@ import {
   Check,
   CircleHelp,
   Info,
-  Network,
   PanelLeft,
   PanelRight,
   Plus,
@@ -24,17 +23,13 @@ import ModelPicker from "./components/ModelPicker.vue";
 import ResumePicker from "./components/ResumePicker.vue";
 import TreePicker from "./components/TreePicker.vue";
 import {
-  attempt,
   boot,
   busy,
   device,
   interrupt,
   network,
-  notify,
   online,
-  select,
   selected,
-  sessionHandle,
   stream,
   streamState,
   treeWidth,
@@ -56,21 +51,7 @@ import {
 const onlineCount = computed(
   () => network.devices.value.filter((d) => d.status === "online").length,
 );
-const creatingAgent = ref(false);
 const appearanceOpen = ref(false);
-
-async function newAgent() {
-  const handle = sessionHandle.value;
-  const t = selected.value;
-  if (!handle || !t || creatingAgent.value) return;
-  creatingAgent.value = true;
-  const created = await attempt(() => handle.createAgent({}));
-  creatingAgent.value = false;
-  if (created) {
-    select({ ...t, agentId: created.id });
-    notify("New agent. Same session, same shared App State.");
-  }
-}
 
 function openNewSession() {
   ui.dialog = { kind: "new-session", deviceId: selected.value?.deviceId };
@@ -138,17 +119,13 @@ onBeforeUnmount(() => {
           >Durable Pi</strong
         ><span
           class="network-summary"
-          :title="`${onlineCount} of ${network.devices.value.length} devices online`"
-          ><Network :size="16" />{{ onlineCount }} of
+          :title="`${onlineCount} of ${network.devices.value.length} devices online · hub ${streamState === 'live' ? 'connected' : 'reconnecting'}`"
+          ><i class="live-dot" :class="{ stale: streamState !== 'live' }" />{{ onlineCount }} of
           {{ network.devices.value.length }} online</span
         >
       </div>
       <div class="top-actions">
-        <span class="connection"
-          ><i :class="{ online: streamState === 'live' }" />{{
-            streamState === "live" ? "Connected" : "Reconnecting"
-          }}</span
-        ><div class="appearance-menu">
+        <div class="appearance-menu">
           <button
             class="icon-button"
             :class="{ active: appearanceOpen }"
@@ -181,15 +158,7 @@ onBeforeUnmount(() => {
           @click="ui.dialog = { kind: 'help' }"
         >
           <CircleHelp :size="19" /></button
-        ><button
-          class="secondary small new-agent-button"
-          :disabled="!selected || !online || creatingAgent"
-          title="Start a fresh agent in this session"
-          @click="newAgent"
-        >
-          <Plus :size="18" />New agent
-        </button>
-        <button class="primary small" @click="openNewSession">
+        ><button class="primary small" @click="openNewSession">
           <Plus :size="18" />New session
         </button>
         <button
@@ -226,7 +195,6 @@ onBeforeUnmount(() => {
       <OfflinePanel v-else-if="selected && device" :device="device" />
       <section v-else class="welcome">
         <img class="welcome-symbol" src="/icons/durable-pi.svg" alt="Durable Pi" />
-        <span class="eyebrow">THE DURABLE AGENT NETWORK</span>
         <h1>Close the tab.<br />The work continues.</h1>
         <p>Agents run on your devices. This page is only a window into them.</p>
         <button class="primary" :disabled="!onlineCount" @click="openNewSession">
@@ -288,7 +256,6 @@ onBeforeUnmount(() => {
       <section class="modal help-modal">
         <header>
           <div>
-            <span class="eyebrow">LEARN BY DOING</span>
             <h2>What makes this durable?</h2>
           </div>
           <button class="icon-button" aria-label="Close help" @click="ui.dialog = undefined">

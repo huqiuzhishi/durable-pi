@@ -365,31 +365,8 @@ svg {
   font-size: 16px;
   color: var(--text);
 }
-.metrics {
-  display: grid;
-  grid-template-columns: 1fr 1.3fr 0.5fr;
-  margin-top: 21px;
-}
-.metrics > div {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.metrics span {
-  font-family: var(--font-title);
-  font-size: 19px;
-  letter-spacing: -0.5px;
-  font-weight: 500;
-}
-.metrics small {
-  color: var(--text);
-  font-size: 16px;
-}
 .stats-section {
   margin-top: 24px;
-}
-.stats-section .metrics {
-  margin-top: 14px;
 }
 .usage-breakdown {
   width: 100%;
@@ -2118,8 +2095,7 @@ textarea.app-state-json {
     padding: 9px 20px;
   }
   .model-section .section-label,
-  .model-section .thinking-row,
-  .model-section .metrics {
+  .model-section .thinking-row {
     display: none;
   }
   .model-button {
@@ -2195,13 +2171,6 @@ button:disabled {
 .composer-footnote,
 .composer-toolbar {
   flex-wrap: wrap;
-}
-.metrics {
-  grid-template-columns: 1fr 1.4fr 0.6fr;
-  gap: 12px;
-}
-.metrics small {
-  line-height: 1.5;
 }
 .model-button {
   min-height: 70px;
@@ -2490,9 +2459,6 @@ button:disabled {
   .session-panel .thinking-row {
     display: flex;
   }
-  .session-panel .metrics {
-    display: grid;
-  }
 }
 
 /* Warm secondary text separates supporting details from primary content. */
@@ -2505,7 +2471,6 @@ button:disabled {
 .counter-card .field-label,
 .model-button small,
 .model-list small,
-.metrics small,
 .thinking-row > span,
 .saved,
 .job-meta,
